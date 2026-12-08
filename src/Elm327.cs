@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -194,7 +194,8 @@ namespace OBD2Scanner
         }
 
         /// <summary>Initialiseert de adapter en maakt verbinding met de auto.</summary>
-        public async Task InitializeAsync(string protocol, Action<string> status)
+        /// <param name="hint">Protocolnummer dat de vorige keer werkte: wordt eerst geprobeerd (ATTPA), met automatisch zoeken als terugval.</param>
+        public async Task InitializeAsync(string protocol, Action<string> status, string hint = null)
         {
             status?.Invoke("Adapter resetten...");
             string z = await SendAsync("ATZ", 5000);
@@ -208,7 +209,13 @@ namespace OBD2Scanner
             AdapterVersion = string.IsNullOrWhiteSpace(ver) ? z : ver;
             if (AdapterVersion.Contains("\n")) AdapterVersion = AdapterVersion.Split('\n').Last().Trim();
 
-            await SendAsync("ATSP" + (string.IsNullOrEmpty(protocol) ? "0" : protocol), 1500);
+            bool auto = string.IsNullOrEmpty(protocol) || protocol == "0";
+            if (auto && !string.IsNullOrEmpty(hint) && hint != "0")
+            {
+                string tp = await SendAsync("ATTPA" + hint, 1500);
+                if (tp.Contains("?")) await SendAsync("ATSP0", 1500);
+            }
+            else await SendAsync("ATSP" + (auto ? "0" : protocol), 1500);
 
             status?.Invoke("Verbinden met de auto (protocol zoeken, kan tot 15 s duren)...");
             var r = await QueryAsync("0100", 20000);
@@ -274,3 +281,5 @@ namespace OBD2Scanner
         }
     }
 }
+
+

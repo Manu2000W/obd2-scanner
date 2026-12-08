@@ -6,6 +6,7 @@ Het programma gebruikt .NET Framework 4.8, dat standaard in Windows zit.
 **Download:** zie [Releases](../../releases) → `OBD2Scanner.exe`.
 
 ![Overzicht](screenshots/1-overzicht.png)
+![Mijn auto's](screenshots/9-mijn-autos.png)
 ![Live data](screenshots/3-livedata.png)
 ![Alle modules](screenshots/6-alle-modules.png)
 ![Alle modules – BMW/Mini](screenshots/6b-alle-modules-bmw.png)
@@ -14,6 +15,7 @@ Het programma gebruikt .NET Framework 4.8, dat standaard in Windows zit.
 
 ## Functies
 - **Overzicht**: VIN met decodering (merk, modeljaar, herkomst en bij de VW-groep het model; handmatig een VIN invoeren of online opzoeken kan ook), regelmodule, kalibratie-ID, OBD-norm, protocol, accuspanning, status van het storingslampje (MIL) en readiness-monitors
+- **Mijn auto's**: lokale database van gescande auto's (`%APPDATA%\OBD2Scanner\garage.json`). Herkenning via VIN of, zonder VIN, via protocol + kalibratie-ID + ondersteunde PID's. Zelf naam, kenteken, merk, model, bouwjaar, motor, notities en profiel invullen. Onthoudt protocol (sneller verbinden) en gevonden modules, en houdt per scan de geschiedenis bij (datum, km-stand, foutcodes). Exporteren/importeren naar een andere pc
 - **Foutcodes**: opgeslagen, wachtende en permanente codes met Nederlandse omschrijving, foutcodes wissen (met bevestiging), freeze frame en rapport als .txt
 - **Alle modules**: zoekt alle regelmodules op de CAN-bus (ABS, airbag, automaat, instrumentenpaneel, …) en leest en wist hun foutcodes via UDS, KWP2000 of OBD. Alleen voor auto's met CAN-diagnose (meestal vanaf ±2008). Met **voertuigprofielen** (Generiek, Toyota/Lexus, BMW/Mini via gateway 6F1 met extended addressing, VW-groep); het profiel wordt automatisch gekozen op basis van het VIN. Knop **Module-info** leest onderdeel-/softwarenummers
 - **Oudere auto's** → **Lexus/Toyota**: ABS, VSC en airbag van oudere Toyota/Lexus (±1998–2005) uitlezen met knippercodes (TC–CG), opzoektabel, wissen van ABS-codes en het resetten van het onderhoudslampje. Eigen codes: `toyota_knippercodes.csv` (`ABS;32;omschrijving`)

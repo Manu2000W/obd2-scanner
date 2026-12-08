@@ -13,17 +13,26 @@ function Pump($ms) { $sw = [Diagnostics.Stopwatch]::StartNew(); while ($sw.Elaps
 function Wait($task, $max = 30000) { $sw = [Diagnostics.Stopwatch]::StartNew(); while (-not $task.IsCompleted -and $sw.ElapsedMilliseconds -lt $max) { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 15 }; if ($task.IsFaulted) { "TAAK FOUT: " + $task.Exception.InnerException.Message } }
 function Shot($file) { $bmp = New-Object Drawing.Bitmap $form.Width, $form.Height; $form.DrawToBitmap($bmp, (New-Object Drawing.Rectangle 0, 0, $form.Width, $form.Height)); $bmp.Save("$OutDir\$file"); $bmp.Dispose() }
 
+$testGarage = Join-Path $env:TEMP "obd2-uitest-garage.json"; Remove-Item $testGarage -ErrorAction SilentlyContinue
+$form.GetType().GetField("garage", $BF).SetValue($form, (New-Object OBD2Scanner.Garage $testGarage))
 $form.Show(); Pump 500
 (F 'chkDemo').Checked = $true
 Wait (M 'ConnectAsync'); Pump 500
 "Status: " + (F 'stState').Text
 $tabs = F 'tabs'
 Shot "1-overzicht.png"
+"Auto: " + (F 'currentVehicle').DisplayName + " | " + (F 'info')['Voertuig'].Text
 $tabs.SelectedTab = (F 'pageDtc'); Pump 300
 Wait (M 'RunAsync' @('Foutcodes lezen', [Func[Threading.Tasks.Task]] { M 'ReadDtcsAsync' }, $null))
 Wait (M 'ReadFreezeFrameAsync'); Pump 300
 "DTC-rijen: " + (F 'lvDtc').Items.Count + "  freeze-rijen: " + (F 'lvFreeze').Items.Count
 Shot "2-foutcodes.png"
+Wait (M 'DisconnectAsync'); Pump 300; Wait (M 'ConnectAsync'); Pump 500
+"Na opnieuw verbinden: " + (F 'currentVehicle').DisplayName + ", garage: " + (F 'garage').Vehicles.Count + " auto(s)"
+$gv = (F 'garage').Vehicles[0]; $gv.Name = "Mijn Golf"; $gv.Plate = "AB-123-C"; $gv.Notes = "Testnotitie"
+$tabs.SelectedTab = (F 'pageGarage'); Pump 300
+M 'FillGarageList' @($gv); Pump 300
+"Geschiedenis: " + $gv.History.Count + " record(s), protocol " + $gv.ProtocolName
 $tabs.SelectedTab = (F 'pageModules'); Pump 300
 Wait (M 'ScanModulesAsync') 120000; Pump 300
 "Module-rijen: " + (F 'lvModules').Items.Count + "  " + (F 'lblModProgress').Text
@@ -32,6 +41,7 @@ $cbp = F 'cbProfile'; $cbp.SelectedIndex = 2; (F 'chkQuickScan').Checked = $true
 Wait (M 'ScanModulesAsync') 120000; Pump 300
 "BMW-rijen: " + (F 'lvModules').Items.Count + "  " + (F 'lblModProgress').Text
 Shot "6b-alle-modules-bmw.png"
+"Onthouden modules: " + $gv.Modules.Count + ", geschiedenis " + $gv.History.Count
 $cbp.SelectedIndex = 0; (F 'chkQuickScan').Checked = $false
 $tabs.SelectedTab = (F 'pageOlder'); Pump 300
 $toy = F 'pageToyota'; $toy.Parent.SelectedTab = $toy; Pump 300
@@ -46,6 +56,8 @@ Pump 10000
 Shot "3-livedata.png"
 Wait (M 'StopLiveAsync'); Wait $live
 "Live: " + (F 'lblRate').Text
+$tabs.SelectedTab = (F 'pageGarage'); M 'FillGarageList' @($gv); Pump 300
+Shot "9-mijn-autos.png"
 $tabs.SelectedTab = (F 'pageAdvanced'); Pump 300
 Wait (M 'ScanEcusAsync'); Pump 300
 Shot "4-geavanceerd.png"
@@ -54,6 +66,8 @@ Shot "5-log.png"
 $form.Width = 700; $form.Height = 400; Pump 500; $tabs.SelectedTab = (F 'pageLive'); Pump 500
 "Klein venster OK"
 $form.Close(); Pump 2000
+"Garagebestand: " + (Test-Path $testGarage) + ", " + (Get-Item $testGarage).Length + " bytes"
 "klaar"
+
 
 

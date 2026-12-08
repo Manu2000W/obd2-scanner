@@ -43,6 +43,13 @@ namespace OBD2Scanner
         private CheckBox chkDemo;
         private ToolStripStatusLabel stState, stAdapter, stProtocol, stVoltage;
         private TabControl tabs;
+        private Garage garage = new Garage();
+        private GarageVehicle currentVehicle;
+        private ListView lvGarage, lvHistory;
+        private readonly Dictionary<string, TextBox> garageFields = new Dictionary<string, TextBox>();
+        private ComboBox cbGarageProfile;
+        private Label lblGarageInfo, lblGarageCurrent;
+        private TabPage pageGarage;
         private TabPage pageOverview, pageDtc, pageModules, pageOlder, pageToyota, pageBmw, pageLive, pageAdvanced, pageLog, pageHelp;
 
         private ListView lvModules;
@@ -102,6 +109,7 @@ namespace OBD2Scanner
             StartPosition = FormStartPosition.CenterScreen;
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
 
+            try { garage.Load(); } catch (Exception ex) { Log("Garage kon niet worden geladen: " + ex.Message); }
             BuildUi();
             RefreshPorts();
             LoadSettings();
@@ -171,6 +179,7 @@ namespace OBD2Scanner
 
             tabs = new TabControl { Dock = DockStyle.Fill, Padding = new Point(S(14), S(5)) };
             tabs.TabPages.Add(pageOverview = BuildOverviewPage());
+            tabs.TabPages.Add(pageGarage = BuildGaragePage());
             tabs.TabPages.Add(pageDtc = BuildDtcPage());
             tabs.TabPages.Add(pageModules = BuildModulesPage());
             tabs.TabPages.Add(pageOlder = BuildOlderCarsPage());
@@ -233,7 +242,7 @@ namespace OBD2Scanner
             var kv = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, AutoScroll = true };
             kv.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(170)));
             kv.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            string[] keys = { "VIN (chassisnummer)", "Voertuig (uit VIN)", "Regelmodule", "Kalibratie-ID", "OBD-norm", "Brandstoftype", "Protocol", "Adapter", "Verbinding", "Accuspanning", "Ondersteunde PID's" };
+            string[] keys = { "VIN (chassisnummer)", "Voertuig", "Regelmodule", "Kalibratie-ID", "OBD-norm", "Brandstoftype", "Protocol", "Adapter", "Verbinding", "Accuspanning", "Ondersteunde PID's" };
             foreach (var k in keys)
             {
                 kv.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -442,6 +451,7 @@ namespace OBD2Scanner
             Log($"Modules gevonden ({CurrentProfile.Name}): {modules.Count}" + (modules.Count > 0 ? " → " + string.Join(", ", modules.Select(m => m.AddressText)) : ""));
             if (modules.Count > 0) await scanner.ReadDtcsAsync(modules, ModProgress(), ct);
             LogModuleSummary();
+            await RememberModulesAsync();
         });
 
         private Task ReadModulesAsync()
@@ -451,7 +461,17 @@ namespace OBD2Scanner
             {
                 await scanner.ReadDtcsAsync(modules, ModProgress(), ct);
                 LogModuleSummary();
+                await RememberModulesAsync();
             });
+        }
+
+        private async Task RememberModulesAsync()
+        {
+            var v = currentVehicle;
+            if (v == null || modules.Count == 0) return;
+            v.Modules = modules.Select(GarageModule.From).ToList();
+            if (string.IsNullOrEmpty(v.ProfileName) && CurrentProfile != null) v.ProfileName = CurrentProfile.Name;
+            await RecordHistoryAsync("Alle modules", modules.SelectMany(m => m.Dtcs.Select(d => $"{m.AddressText}:{d.Code}")));
         }
 
         private void LogModuleSummary()
@@ -1049,7 +1069,9 @@ namespace OBD2Scanner
                 Log($"Verbinden via {link.Description}");
 
                 string proto = Elm327.Protocols[Math.Max(0, cbProtocol.SelectedIndex)].Code;
-                await e.InitializeAsync(proto, SetStatus);
+                string hint = garage.MostRecent?.Protocol;
+                if (!string.IsNullOrEmpty(hint) && proto == "0") Log($"Eerst protocol {hint} proberen (laatst gebruikt bij {garage.MostRecent.DisplayName}).");
+                await e.InitializeAsync(proto, SetStatus, hint);
 
                 elm = e;
                 obd = new ObdService(e);
@@ -1165,7 +1187,9 @@ namespace OBD2Scanner
             ShowVehicle(vin);
             if (!elm.IsDemo) SelectProfileForVin(vin);
             info["Regelmodule"].Text = await obd.ReadEcuNameAsync() ?? "(niet beschikbaar)";
-            info["Kalibratie-ID"].Text = await obd.ReadCalibrationIdAsync() ?? "(niet beschikbaar)";
+            string calId = await obd.ReadCalibrationIdAsync();
+            info["Kalibratie-ID"].Text = calId ?? "(niet beschikbaar)";
+            IdentifyVehicle(vin, calId);
 
             info["OBD-norm"].Text = "–";
             if (supported.Contains(0x1C))
@@ -1209,12 +1233,366 @@ namespace OBD2Scanner
             lvReady.EndUpdate();
         }
 
+        // =====================================================================
+        //  Mijn auto's (garage)
+        // =====================================================================
+        private TabPage BuildGaragePage()
+        {
+            var page = new TabPage("Mijn auto's") { Padding = new Padding(S(6)) };
+            var bar = Bar(
+                Btn("Nieuwe auto…", b => { NewVehicle(); return Task.CompletedTask; }, needsConn: false),
+                Btn("Koppel aan verbonden auto", b => { LinkToCurrentConnection(); return Task.CompletedTask; }, needsConn: true),
+                Btn("Verwijderen…", b => { DeleteVehicle(); return Task.CompletedTask; }, needsConn: false),
+                Btn("Exporteren…", b => { ExportGarage(); return Task.CompletedTask; }, needsConn: false),
+                Btn("Importeren…", b => { ImportGarage(); return Task.CompletedTask; }, needsConn: false));
+            lblGarageCurrent = new Label { AutoSize = true, Font = new Font(Font, FontStyle.Bold), Margin = new Padding(S(10), S(10), 0, 0) };
+            bar.Controls.Add(lblGarageCurrent);
+
+            lvGarage = MakeList(("Naam", 200), ("Kenteken", 80), ("Merk / model", 170), ("Bouwjaar", 65), ("Laatst gezien", 115));
+            lvGarage.MultiSelect = false;
+            lvGarage.SelectedIndexChanged += (s, e) => ShowGarageVehicle(SelectedGarageVehicle);
+            var left = new Panel { Dock = DockStyle.Left, Width = S(560), Padding = new Padding(0, 0, S(6), 0) };
+            left.Controls.Add(lvGarage);
+
+            // Details
+            var grpDetails = new GroupBox { Text = "Gegevens", Dock = DockStyle.Top, Height = S(330), Padding = new Padding(S(8)) };
+            var t = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4 };
+            t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(80)));
+            t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+            t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(70)));
+            t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+            void Field(string key, int col, int row, int span = 1)
+            {
+                t.Controls.Add(new Label { Text = key + ":", AutoSize = true, Margin = new Padding(0, S(7), 0, 0) }, col, row);
+                var tb = new TextBox { Dock = DockStyle.Fill, Margin = new Padding(S(2), S(3), S(8), S(3)) };
+                if (key == "VIN") { tb.CharacterCasing = CharacterCasing.Upper; tb.MaxLength = 17; tb.Font = new Font("Consolas", 9.5F); }
+                if (key == "Kenteken") tb.CharacterCasing = CharacterCasing.Upper;
+                t.Controls.Add(tb, col + 1, row);
+                if (span > 1) t.SetColumnSpan(tb, span);
+                garageFields[key] = tb;
+            }
+            Field("Naam", 0, 0, 3);
+            Field("Merk", 0, 1); Field("Model", 2, 1);
+            Field("Bouwjaar", 0, 2); Field("Motor", 2, 2);
+            Field("Kenteken", 0, 3); Field("VIN", 2, 3);
+            t.Controls.Add(new Label { Text = "Profiel:", AutoSize = true, Margin = new Padding(0, S(7), 0, 0) }, 0, 4);
+            cbGarageProfile = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill, Margin = new Padding(S(2), S(3), S(8), S(3)) };
+            t.Controls.Add(cbGarageProfile, 1, 4);
+            t.SetColumnSpan(cbGarageProfile, 3);
+            t.Controls.Add(new Label { Text = "Notities:", AutoSize = true, Margin = new Padding(0, S(7), 0, 0) }, 0, 5);
+            var notes = new TextBox { Dock = DockStyle.Fill, Multiline = true, ScrollBars = ScrollBars.Vertical, Height = S(70), Margin = new Padding(S(2), S(3), S(8), S(3)) };
+            garageFields["Notities"] = notes;
+            t.Controls.Add(notes, 1, 5);
+            t.SetColumnSpan(notes, 3);
+            var btnSave = Btn("Opslaan", b => { SaveGarageFields(); return Task.CompletedTask; }, needsConn: false);
+            btnSave.Font = new Font(Font, FontStyle.Bold);
+            var btnFromVin = Btn("Invullen uit VIN", b => { FillFieldsFromVin(); return Task.CompletedTask; }, needsConn: false);
+            var saveBar = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
+            saveBar.Controls.AddRange(new Control[] { btnSave, btnFromVin });
+            t.Controls.Add(saveBar, 1, 6);
+            t.SetColumnSpan(saveBar, 3);
+            for (int i = 0; i < 7; i++) t.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            grpDetails.Controls.Add(t);
+
+            lblGarageInfo = new Label { Dock = DockStyle.Top, Height = S(48), ForeColor = Color.DimGray, Padding = new Padding(S(4), S(4), 0, 0) };
+            var grpHist = new GroupBox { Text = "Geschiedenis", Dock = DockStyle.Fill, Padding = new Padding(S(8)) };
+            lvHistory = MakeList(("Datum", 115), ("Wat", 110), ("Km-stand", 75), ("Foutcodes", 600));
+            grpHist.Controls.Add(lvHistory);
+
+            var right = new Panel { Dock = DockStyle.Fill };
+            right.Controls.Add(grpHist);
+            right.Controls.Add(lblGarageInfo);
+            right.Controls.Add(grpDetails);
+
+            var note = new Label
+            {
+                Dock = DockStyle.Bottom, Height = S(40), ForeColor = Color.DimGray,
+                Text = "Auto's worden automatisch opgeslagen bij het verbinden (herkend aan het VIN, of zonder VIN aan protocol en kalibratie-ID). " +
+                       "Alles staat alleen op deze pc: " + garage.FilePath
+            };
+            page.Controls.Add(right);
+            page.Controls.Add(left);
+            page.Controls.Add(bar);
+            page.Controls.Add(note);
+            ShowGarageVehicle(null);
+            FillGarageList();
+            return page;
+        }
+
+        private GarageVehicle SelectedGarageVehicle => lvGarage.SelectedItems.Count > 0 ? lvGarage.SelectedItems[0].Tag as GarageVehicle : null;
+
+        private void FillGarageList(GarageVehicle select = null)
+        {
+            if (lvGarage == null) return;
+            select = select ?? SelectedGarageVehicle ?? currentVehicle;
+            lvGarage.BeginUpdate();
+            lvGarage.Items.Clear();
+            foreach (var v in garage.Vehicles.OrderByDescending(v => v.LastSeen ?? v.FirstSeen))
+            {
+                var it = new ListViewItem(v.DisplayName) { Tag = v };
+                it.SubItems.Add(v.Plate);
+                it.SubItems.Add($"{v.Make} {v.Model}".Trim());
+                it.SubItems.Add(v.Year);
+                it.SubItems.Add(v.LastSeen?.ToString("dd-MM-yyyy HH:mm") ?? "");
+                if (v == currentVehicle) it.Font = new Font(lvGarage.Font, FontStyle.Bold);
+                lvGarage.Items.Add(it);
+                if (v == select) it.Selected = true;
+            }
+            if (garage.Vehicles.Count == 0)
+                lvGarage.Items.Add(new ListViewItem("Nog geen auto's – verbind met een auto of klik op 'Nieuwe auto…'") { ForeColor = Color.DimGray });
+            lvGarage.EndUpdate();
+            lblGarageCurrent.Text = currentVehicle != null ? "Verbonden: " + currentVehicle.DisplayName
+                                  : obd != null ? "Verbonden auto is (nog) niet gekoppeld" : "";
+        }
+
+        private void ShowGarageVehicle(GarageVehicle v)
+        {
+            foreach (var tb in garageFields.Values) { tb.Enabled = v != null; }
+            cbGarageProfile.Enabled = v != null;
+            cbGarageProfile.Items.Clear();
+            cbGarageProfile.Items.Add("(automatisch)");
+            foreach (var p in profiles) cbGarageProfile.Items.Add(p.Name);
+            cbGarageProfile.SelectedIndex = 0;
+            lvHistory.Items.Clear();
+            if (v == null)
+            {
+                foreach (var tb in garageFields.Values) tb.Text = "";
+                lblGarageInfo.Text = "Kies links een auto.";
+                return;
+            }
+            garageFields["Naam"].Text = v.Name; garageFields["Merk"].Text = v.Make; garageFields["Model"].Text = v.Model;
+            garageFields["Bouwjaar"].Text = v.Year; garageFields["Motor"].Text = v.Engine; garageFields["Kenteken"].Text = v.Plate;
+            garageFields["VIN"].Text = v.Vin; garageFields["Notities"].Text = v.Notes;
+            int pi = cbGarageProfile.Items.IndexOf(v.ProfileName);
+            cbGarageProfile.SelectedIndex = pi > 0 ? pi : 0;
+            lblGarageInfo.Text =
+                $"Protocol: {(string.IsNullOrEmpty(v.ProtocolName) ? "nog onbekend" : v.ProtocolName)}   •   " +
+                $"Bekende modules: {v.Modules.Count}   •   Eerst gezien: {v.FirstSeen:dd-MM-yyyy}" +
+                (string.IsNullOrEmpty(v.Vin) && string.IsNullOrEmpty(v.Fingerprint) ? "\r\nNog niet gekoppeld aan een auto: verbind en klik op 'Koppel aan verbonden auto'." : "");
+            foreach (var h in v.History.AsEnumerable().Reverse())
+            {
+                var it = new ListViewItem(h.Date.ToString("dd-MM-yyyy HH:mm"));
+                it.SubItems.Add(h.Source);
+                it.SubItems.Add(h.Odometer.HasValue ? h.Odometer.Value.ToString("N0") : "");
+                it.SubItems.Add(h.Codes.Count == 0 ? "geen" : string.Join(", ", h.Codes));
+                it.ForeColor = h.Codes.Count == 0 ? Color.DarkGreen : Color.Firebrick;
+                lvHistory.Items.Add(it);
+            }
+        }
+
+        private void SaveGarageFields()
+        {
+            var v = SelectedGarageVehicle;
+            if (v == null) return;
+            string vin = garageFields["VIN"].Text.Trim();
+            if (vin.Length > 0 && !VinDecoder.Decode(vin).Valid)
+            {
+                MessageBox.Show(this, VinDecoder.Decode(vin).Error, "Opslaan", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            var other = vin.Length > 0 ? garage.FindByVin(vin) : null;
+            if (other != null && other != v)
+            {
+                MessageBox.Show(this, $"Dit VIN hoort al bij '{other.DisplayName}'.", "Opslaan", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            v.Name = garageFields["Naam"].Text.Trim(); v.Make = garageFields["Merk"].Text.Trim(); v.Model = garageFields["Model"].Text.Trim();
+            v.Year = garageFields["Bouwjaar"].Text.Trim(); v.Engine = garageFields["Motor"].Text.Trim(); v.Plate = garageFields["Kenteken"].Text.Trim();
+            v.Vin = vin; v.Notes = garageFields["Notities"].Text;
+            v.ProfileName = cbGarageProfile.SelectedIndex > 0 ? cbGarageProfile.Text : "";
+            SaveGarage();
+            FillGarageList(v);
+            if (v == currentVehicle) { UpdateVehicleLabel(); ApplyVehicleProfile(); }
+            SetStatus($"'{v.DisplayName}' opgeslagen.");
+        }
+
+        private void FillFieldsFromVin()
+        {
+            var vi = VinDecoder.Decode(garageFields["VIN"].Text);
+            if (!vi.Valid) { MessageBox.Show(this, vi.Error, "Invullen uit VIN", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+            if (vi.Manufacturer != null) garageFields["Merk"].Text = vi.Manufacturer;
+            if (vi.Model != null) garageFields["Model"].Text = vi.Model;
+            if (vi.ModelYear != null) garageFields["Bouwjaar"].Text = vi.ModelYear;
+        }
+
+        private static void FillFromVin(GarageVehicle v, VinInfo vi)
+        {
+            if (!vi.Valid) return;
+            if (string.IsNullOrEmpty(v.Make) && vi.Manufacturer != null) v.Make = vi.Manufacturer;
+            if (string.IsNullOrEmpty(v.Model) && vi.Model != null) v.Model = vi.Model;
+            if (string.IsNullOrEmpty(v.Year) && vi.ModelYear != null) v.Year = vi.ModelYear;
+        }
+
+        private void NewVehicle()
+        {
+            string name = Prompt("Nieuwe auto", "Geef de auto een naam, bv. 'Lexus GS430' of 'BMW E39 528i'. De rest vul je daarna in.", "");
+            if (string.IsNullOrWhiteSpace(name)) return;
+            var v = new GarageVehicle { Name = name.Trim() };
+            garage.Vehicles.Add(v);
+            SaveGarage();
+            FillGarageList(v);
+            if (obd != null && currentVehicle == null &&
+                MessageBox.Show(this, $"Is '{v.Name}' de auto waarmee je nu verbonden bent?", "Nieuwe auto", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+                LinkVehicle(v);
+        }
+
+        private void LinkToCurrentConnection()
+        {
+            var v = SelectedGarageVehicle;
+            if (v == null) { MessageBox.Show(this, "Kies eerst links de auto waarmee je verbonden bent.", "Koppelen", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+            if (currentVehicle != null && currentVehicle != v &&
+                MessageBox.Show(this, $"De verbonden auto is nu gekoppeld aan '{currentVehicle.DisplayName}'. Toch koppelen aan '{v.DisplayName}'?",
+                    "Koppelen", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            LinkVehicle(v);
+        }
+
+        private void LinkVehicle(GarageVehicle v)
+        {
+            if (!string.IsNullOrEmpty(lastVin) && string.IsNullOrEmpty(v.Vin) && garage.FindByVin(lastVin) == null) { v.Vin = lastVin; FillFromVin(v, VinDecoder.Decode(lastVin)); }
+            if (!string.IsNullOrEmpty(lastFingerprint))
+                foreach (var o in garage.Vehicles.Where(o => o != v && o.Fingerprint == lastFingerprint)) o.Fingerprint = "";
+            currentVehicle = v;
+            UpdateVehicleSeen(v);
+            SaveGarage();
+            FillGarageList(v);
+            UpdateVehicleLabel();
+            ApplyVehicleProfile();
+            Log($"Verbonden auto gekoppeld aan '{v.DisplayName}'.");
+        }
+
+        private void DeleteVehicle()
+        {
+            var v = SelectedGarageVehicle;
+            if (v == null) return;
+            if (MessageBox.Show(this, $"'{v.DisplayName}' en de hele geschiedenis ervan verwijderen?\n\n(Er blijft één reservekopie van het vorige bestand bewaard: garage.json.bak.)",
+                    "Verwijderen", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            garage.Vehicles.Remove(v);
+            if (currentVehicle == v) { currentVehicle = null; UpdateVehicleLabel(); }
+            SaveGarage();
+            FillGarageList();
+            ShowGarageVehicle(null);
+        }
+
+        private void ExportGarage()
+        {
+            using (var dlg = new SaveFileDialog { Filter = "Garage (*.json)|*.json", FileName = $"mijn-autos-{DateTime.Now:yyyyMMdd}.json" })
+            {
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                garage.Export(dlg.FileName);
+                SetStatus($"{garage.Vehicles.Count} auto('s) geëxporteerd naar {dlg.FileName}");
+            }
+        }
+
+        private void ImportGarage()
+        {
+            using (var dlg = new OpenFileDialog { Filter = "Garage (*.json)|*.json" })
+            {
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                try
+                {
+                    var (added, updated) = garage.Import(dlg.FileName);
+                    SaveGarage();
+                    FillGarageList();
+                    MessageBox.Show(this, $"{added} auto('s) toegevoegd, {updated} bijgewerkt.", "Importeren", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+                catch (Exception ex) { MessageBox.Show(this, "Importeren mislukt: " + ex.Message, "Importeren", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+            }
+        }
+
+        private void SaveGarage()
+        {
+            try { garage.Save(); }
+            catch (Exception ex) { Log("Garage opslaan mislukt: " + ex.Message); SetStatus("Garage opslaan mislukt: " + ex.Message); }
+        }
+
+        private string lastFingerprint;
+
+        /// <summary>Herkent de verbonden auto (VIN, anders vingerafdruk) of slaat hem nieuw op.</summary>
+        private void IdentifyVehicle(string vin, string calId)
+        {
+            lastFingerprint = Garage.MakeFingerprint(elm.ProtocolNumber, calId, supported);
+            var v = garage.FindByVin(vin) ?? (string.IsNullOrEmpty(vin) ? garage.FindByFingerprint(lastFingerprint) : null);
+            bool isNew = false;
+            if (v == null && !string.IsNullOrEmpty(vin) && VinDecoder.Decode(vin).Valid)
+            {
+                v = new GarageVehicle { Vin = vin, Name = elm.IsDemo ? "Demo-auto (simulator)" : "" };
+                FillFromVin(v, VinDecoder.Decode(vin));
+                garage.Vehicles.Add(v);
+                isNew = true;
+            }
+            currentVehicle = v;
+            if (v != null)
+            {
+                UpdateVehicleSeen(v);
+                SaveGarage();
+                Log(isNew ? $"Nieuwe auto opgeslagen in 'Mijn auto's': {v.DisplayName}" : $"Bekende auto herkend: {v.DisplayName}");
+                ApplyVehicleProfile();
+            }
+            else Log("Auto niet herkend (geen VIN). Koppel hem in 'Mijn auto's' om hem de volgende keer te herkennen.");
+            UpdateVehicleLabel();
+            FillGarageList(v);
+        }
+
+        private void UpdateVehicleSeen(GarageVehicle v)
+        {
+            v.LastSeen = DateTime.Now;
+            if (elm != null)
+            {
+                v.Protocol = elm.ProtocolNumber;
+                v.ProtocolName = elm.ProtocolName;
+                if (string.IsNullOrEmpty(v.Vin) && !string.IsNullOrEmpty(lastFingerprint)) v.Fingerprint = lastFingerprint;
+            }
+        }
+
+        /// <summary>Kiest het profiel van de auto en zet de bekende modules klaar.</summary>
+        private void ApplyVehicleProfile()
+        {
+            var v = currentVehicle;
+            if (v == null || cbProfile == null) return;
+            var p = profiles.FirstOrDefault(x => x.Name == v.ProfileName);
+            if (p != null && p != CurrentProfile) cbProfile.SelectedItem = p;
+            if (v.Modules.Count > 0 && CurrentProfile != null && v.Modules.All(m => m.Extended == CurrentProfile.IsBmw) && modCts == null)
+            {
+                modules = v.Modules.Select(m => m.ToModule()).ToList();
+                ShowModules();
+                lblModProgress.Text = $"{modules.Count} bekende module(s) van {v.DisplayName} – klik 'Foutcodes opnieuw lezen'";
+            }
+        }
+
+        private async Task<double?> ReadOdometerAsync()
+        {
+            try
+            {
+                if (obd == null || !supported.Contains(0xA6) || !Pids.ByPid.TryGetValue(0xA6, out var def)) return null;
+                return def.TryDecode(await obd.ReadPidAsync(0xA6), out double km) ? km : (double?)null;
+            }
+            catch { return null; }
+        }
+
+        private async Task RecordHistoryAsync(string source, IEnumerable<string> codes)
+        {
+            var v = currentVehicle;
+            if (v == null) return;
+            Garage.AddRecord(v, new GarageRecord { Date = DateTime.Now, Source = source, Odometer = await ReadOdometerAsync(), Codes = codes.ToList() });
+            v.LastSeen = DateTime.Now;
+            SaveGarage();
+            if (SelectedGarageVehicle == v) ShowGarageVehicle(v);
+            FillGarageList();
+        }
         private string lastVin;
 
         private void ShowVehicle(string vin)
         {
             lastVin = vin;
-            info["Voertuig (uit VIN)"].Text = vin == null ? "–" : VinDecoder.Decode(vin).Summary;
+            UpdateVehicleLabel();
+        }
+
+        private void UpdateVehicleLabel()
+        {
+            string dec = lastVin == null ? null : VinDecoder.Decode(lastVin).Summary;
+            string name = currentVehicle?.DisplayName;
+            info["Voertuig"].Text = name != null ? (dec != null && dec != name ? $"{name}   ({dec})" : name)
+                : dec ?? (obd != null ? "Onbekende auto – koppel hem in het tabblad 'Mijn auto's'" : "–");
         }
 
         private void DecodeVinManually()
@@ -1226,8 +1604,17 @@ namespace OBD2Scanner
             var vi = VinDecoder.Decode(vin);
             if (!vi.Valid) { MessageBox.Show(this, vi.Error, "VIN decoderen", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
             info["VIN (chassisnummer)"].Text = vi.Vin + (obd == null ? "  (handmatig ingevoerd)" : "");
+            if (obd != null && currentVehicle != null && string.IsNullOrEmpty(currentVehicle.Vin))
+            {
+                currentVehicle.Vin = vi.Vin;
+                FillFromVin(currentVehicle, vi);
+                SaveGarage();
+            }
+            else if (obd == null) currentVehicle = garage.FindByVin(vi.Vin);
             ShowVehicle(vi.Vin);
             SelectProfileForVin(vi.Vin);
+            ApplyVehicleProfile();
+            FillGarageList();
             tabs.SelectedTab = pageOverview;
         }
 
@@ -1343,6 +1730,7 @@ namespace OBD2Scanner
             if (warnings.Count > 0) summary += "   (" + string.Join("; ", warnings) + ")";
             SetStatus("Foutcodes: " + summary);
             Log("Foutcodes gelezen: " + summary + (list.Count > 0 ? " → " + string.Join(", ", list.Select(d => d.Code)) : ""));
+            await RecordHistoryAsync("Motor", list.Select(d => $"{d.Code} ({d.Kind.ToLowerInvariant()})"));
 
             var ms = await obd.ReadMonitorStatusAsync();
             if (ms != null)
@@ -1370,6 +1758,7 @@ namespace OBD2Scanner
             await StopLiveAsync();
             bool ok = await obd.ClearDtcsAsync();
             Log(ok ? "Foutcodes gewist (mode 04 bevestigd)." : "Wissen foutcodes niet bevestigd door de auto.");
+            if (ok) await RecordHistoryAsync("Motor – gewist", new string[0]);
             if (ok)
             {
                 await ReadDtcsAsync();
@@ -1756,6 +2145,10 @@ namespace OBD2Scanner
         }
     }
 }
+
+
+
+
 
 
 
