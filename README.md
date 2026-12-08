@@ -46,3 +46,6 @@ cd src
 dotnet build -c Release
 ```
 Tests: `tools\selftest.ps1` (protocol-logica), `tools\moduletest.ps1` (modulescanner), `tools\updatetest.ps1` (updater) en `powershell -STA -File tools\uitest.ps1` (GUI, demo-modus).
+
+## Licentie
+MIT – vrij te gebruiken, aan te passen en te delen. Gebruik op eigen risico: wis foutcodes en wijzig instellingen alleen als je weet wat je doet.

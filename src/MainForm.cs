@@ -1460,7 +1460,7 @@ namespace OBD2Scanner
             {
                 Dock = DockStyle.Bottom, Height = S(40), ForeColor = Color.DimGray,
                 Text = "Auto's worden automatisch opgeslagen bij het verbinden (herkend aan het VIN, of zonder VIN aan protocol en kalibratie-ID). " +
-                       "Alles staat alleen op deze pc: " + garage.FilePath
+                       "Alles staat alleen op deze pc, in %APPDATA%\\OBD2Scanner\\" + Path.GetFileName(garage.FilePath) + "."
             };
             page.Controls.Add(right);
             page.Controls.Add(left);
@@ -2303,6 +2303,7 @@ namespace OBD2Scanner
         }
     }
 }
+
 
 
 
