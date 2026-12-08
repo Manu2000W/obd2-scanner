@@ -25,6 +25,9 @@ Het programma gebruikt .NET Framework 4.8, dat standaard in Windows zit.
 - **Log**: al het verkeer met de adapter, handig bij problemen met klonen
 - **Demo-modus**: alles uitproberen zonder auto
 
+## Updates
+In het tabblad **Help** kan de app op GitHub controleren of er een nieuwere release is en zichzelf bijwerken (alleen `OBD2Scanner.exe` wordt vervangen; garage, instellingen en profielen blijven staan, en van de garage wordt eerst een reservekopie gemaakt). Bij een privé-repository is een fine-grained token met `Contents: Read-only` nodig; dat wordt met Windows-DPAPI versleuteld opgeslagen.
+
 ## Adapters
 USB- en Bluetooth-adapters (klassiek Bluetooth/SPP) verschijnen in Windows als COM-poort; beide werken.
 Adapters die alleen Bluetooth LE ondersteunen (vaak voor iPhone bedoeld) en wifi-adapters worden niet ondersteund.
@@ -42,4 +45,4 @@ BMW/Mini vereist een adapter die `ATCEA` (extended addressing) ondersteunt, zoal
 cd src
 dotnet build -c Release
 ```
-Tests: `tools\selftest.ps1` (protocol-logica), `tools\moduletest.ps1` (modulescanner) en `powershell -STA -File tools\uitest.ps1` (GUI, demo-modus).
+Tests: `tools\selftest.ps1` (protocol-logica), `tools\moduletest.ps1` (modulescanner), `tools\updatetest.ps1` (updater) en `powershell -STA -File tools\uitest.ps1` (GUI, demo-modus).

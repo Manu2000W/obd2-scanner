@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
@@ -11,14 +11,22 @@ namespace OBD2Scanner
         private static extern bool SetProcessDPIAware();
 
         [STAThread]
-        private static void Main()
+        private static void Main(string[] args)
         {
+            // Alleen voor de zelftest (tools\updatetest.ps1): exe-wissel uitvoeren met een lokaal bestand.
+            if (args.Length == 2 && args[0] == "--test-swap")
+            {
+                Updater.Verify(args[1], new UpdateInfo());
+                Updater.InstallAndRestart(args[1]);
+                return;
+            }
             try { SetProcessDPIAware(); } catch { }
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
             Application.ThreadException += (s, e) => ShowError(e.Exception);
             AppDomain.CurrentDomain.UnhandledException += (s, e) => ShowError(e.ExceptionObject as Exception);
+            Updater.CleanupAfterUpdate();
             Application.Run(new MainForm());
         }
 
@@ -36,3 +44,5 @@ namespace OBD2Scanner
         }
     }
 }
+
+

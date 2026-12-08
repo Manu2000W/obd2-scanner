@@ -130,6 +130,17 @@ namespace OBD2Scanner
             // Timers stoppen zodra het venster dicht is, anders schrijven ze naar al verwijderde controls.
             FormClosed += (s, e) => { logTimer.Stop(); voltTimer.Stop(); logTimer.Dispose(); voltTimer.Dispose(); };
 
+            Shown += async (s, e) =>
+            {
+                if (Environment.GetCommandLineArgs().Contains("--na-update"))
+                {
+                    SetStatus($"Bijgewerkt naar versie {Updater.CurrentVersion}. Je gegevens zijn bewaard gebleven.");
+                    Log($"Bijgewerkt naar versie {Updater.CurrentVersion}.");
+                }
+                else if (chkUpdateAuto.Checked && (DateTime.Now - updateLastCheck).TotalHours >= 20)
+                    await CheckForUpdatesAsync(silent: true);
+            };
+
             FormClosing += async (s, e) =>
             {
                 SaveSettings();
@@ -962,7 +973,9 @@ namespace OBD2Scanner
         private TabPage BuildHelpPage()
         {
             var page = new TabPage("Help") { Padding = new Padding(S(6)) };
-            var t = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BackColor = Color.White, Font = new Font("Segoe UI", 10F) };
+            var t = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BackColor = Color.White, Font = new Font("Segoe UI", 10F), TabStop = false };
+            t.GotFocus += (s, e) => BeginInvoke(new Action(() => t.Select(0, 0)));
+            page.Enter += (s, e) => t.Select(0, 0);
             t.Text = string.Join("\r\n", new[]
             {
                 "VERBINDEN",
@@ -1003,9 +1016,20 @@ namespace OBD2Scanner
                 "• Goedkope klonen (vaak 'v2.1') zijn traag en ondersteunen soms niet alle protocollen. Kijk in het tabblad Log",
                 "  wat de adapter precies terugstuurt.",
                 "",
-                "Demo-modus: vink 'Demo' aan om alles uit te proberen zonder auto."
+                "Demo-modus: vink 'Demo' aan om alles uit te proberen zonder auto.",
+                "",
+                "UPDATES",
+                "• 'Nu controleren' kijkt op GitHub of er een nieuwere versie is (internet nodig). Bij 'Ja' wordt alleen het programma",
+                "  vervangen en opnieuw gestart. Je auto's, geschiedenis, instellingen en profielen blijven staan; van de garage wordt",
+                "  vooraf een reservekopie gemaakt (garage-voor-update-<versie>.json in %APPDATA%\\OBD2Scanner).",
+                "• Privé-repository? Maak op GitHub een token: Settings > Developer settings > Personal access tokens > Fine-grained tokens,",
+                "  alleen voor deze repository, met rechten 'Contents: Read-only'. Plak het in het tokenvak en klik 'Token opslaan'.",
+                "  Het token wordt versleuteld opgeslagen en is alleen bruikbaar voor jouw Windows-account op deze pc.",
+                "• Staat het programma in een beveiligde map (zoals Program Files), dan kan het zichzelf niet vervangen;",
+                "  zet het dan bijvoorbeeld in Documenten of op het bureaublad."
             });
             page.Controls.Add(t);
+            page.Controls.Add(BuildUpdateBox());
             return page;
         }
 
@@ -1233,6 +1257,134 @@ namespace OBD2Scanner
             lvReady.EndUpdate();
         }
 
+        // =====================================================================
+        //  Updates
+        // =====================================================================
+        private TextBox txtUpdateRepo, txtUpdateToken;
+        private CheckBox chkUpdateAuto;
+        private Label lblUpdateStatus, lblTokenState;
+        private Button btnUpdateCheck;
+        private DateTime updateLastCheck = DateTime.MinValue;
+
+        private GroupBox BuildUpdateBox()
+        {
+            var grp = new GroupBox { Text = $"Updates  –  huidige versie {Updater.CurrentVersion}", Dock = DockStyle.Top, Height = S(130), Padding = new Padding(S(8)) };
+            var t = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4 };
+            t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(150)));
+            t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(300)));
+            t.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            txtUpdateRepo = new TextBox { Text = Updater.DefaultRepo, Dock = DockStyle.Fill };
+            txtUpdateToken = new TextBox { UseSystemPasswordChar = true, Dock = DockStyle.Fill };
+            chkUpdateAuto = new CheckBox { Text = "Automatisch controleren bij opstarten (max. 1× per dag)", AutoSize = true, Checked = true };
+            btnUpdateCheck = Btn("Nu controleren", b => CheckForUpdatesAsync(silent: false), needsConn: false);
+            btnUpdateCheck.Font = new Font(Font, FontStyle.Bold);
+            var btnTokSave = Btn("Token opslaan", b => { SaveTokenFromBox(); return Task.CompletedTask; }, needsConn: false);
+            var btnTokDel = Btn("Verwijderen", b => { Updater.SaveToken(null); UpdateTokenState(); return Task.CompletedTask; }, needsConn: false);
+            lblTokenState = new Label { AutoSize = true, Margin = new Padding(S(6), S(9), 0, 0) };
+            lblUpdateStatus = new Label { AutoSize = true, ForeColor = Color.DimGray, Margin = new Padding(S(6), S(9), 0, 0) };
+
+            t.Controls.Add(new Label { Text = "GitHub-repository:", AutoSize = true, Margin = new Padding(0, S(7), 0, 0) }, 0, 0);
+            t.Controls.Add(txtUpdateRepo, 1, 0);
+            t.Controls.Add(btnUpdateCheck, 2, 0);
+            t.Controls.Add(lblUpdateStatus, 3, 0);
+            t.Controls.Add(new Label { Text = "Token (bij privé-repo):", AutoSize = true, Margin = new Padding(0, S(7), 0, 0) }, 0, 1);
+            t.Controls.Add(txtUpdateToken, 1, 1);
+            var tokBar = new FlowLayoutPanel { AutoSize = true, Margin = Padding.Empty };
+            tokBar.Controls.AddRange(new Control[] { btnTokSave, btnTokDel, lblTokenState });
+            t.Controls.Add(tokBar, 2, 1);
+            t.SetColumnSpan(tokBar, 2);
+            t.Controls.Add(chkUpdateAuto, 1, 2);
+            t.SetColumnSpan(chkUpdateAuto, 3);
+            for (int i = 0; i < 3; i++) t.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            grp.Controls.Add(t);
+            UpdateTokenState();
+            return grp;
+        }
+
+        private void UpdateTokenState()
+        {
+            bool has = Updater.LoadToken() != null;
+            lblTokenState.Text = has ? "✓ token opgeslagen (versleuteld)" : "geen token";
+            lblTokenState.ForeColor = has ? Color.DarkGreen : Color.DimGray;
+        }
+
+        private void SaveTokenFromBox()
+        {
+            if (string.IsNullOrWhiteSpace(txtUpdateToken.Text)) { MessageBox.Show(this, "Plak eerst het token in het vak.", "Token", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+            Updater.SaveToken(txtUpdateToken.Text);
+            txtUpdateToken.Clear();
+            UpdateTokenState();
+            SetStatus("Token versleuteld opgeslagen.");
+        }
+
+        private async Task CheckForUpdatesAsync(bool silent)
+        {
+            btnUpdateCheck.Enabled = false;
+            lblUpdateStatus.Text = "Controleren…";
+            try
+            {
+                var u = await Updater.CheckAsync(txtUpdateRepo.Text, Updater.LoadToken());
+                updateLastCheck = DateTime.Now;
+                SaveSettings();
+                if (u == null)
+                {
+                    lblUpdateStatus.Text = $"Je hebt de nieuwste versie ({Updater.CurrentVersion}).";
+                    if (!silent) MessageBox.Show(this, $"Je hebt de nieuwste versie ({Updater.CurrentVersion}).", "Updates", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
+                lblUpdateStatus.Text = $"Nieuwe versie beschikbaar: {u.Version}";
+                await InstallUpdateAsync(u);
+            }
+            catch (Exception ex)
+            {
+                string msg = ex is System.Net.Http.HttpRequestException || ex is TaskCanceledException ? "Geen verbinding met GitHub (internet?)." : ex.Message;
+                lblUpdateStatus.Text = "Controleren mislukt: " + msg;
+                Log("Update controleren mislukt: " + ex.Message);
+                if (!silent) MessageBox.Show(this, msg, "Updates", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            finally { btnUpdateCheck.Enabled = true; }
+        }
+
+        private async Task InstallUpdateAsync(UpdateInfo u)
+        {
+            string notes = (u.Notes ?? "").Trim();
+            if (notes.Length > 1200) notes = notes.Substring(0, 1200) + "…";
+            var answer = MessageBox.Show(this,
+                $"Er is een nieuwe versie: {u.Version} (je hebt {Updater.CurrentVersion}).\n\n{notes}\n\n" +
+                "Nu bijwerken? Alleen het programma wordt vervangen; je auto's, geschiedenis, instellingen en profielen blijven bewaard " +
+                "(er wordt eerst een reservekopie van de garage gemaakt). Het programma start daarna opnieuw.",
+                "Update beschikbaar", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
+            if (answer != DialogResult.Yes) return;
+
+            if (!Updater.CanWriteExeFolder())
+            {
+                MessageBox.Show(this, "Het programma staat in een map waarin het zichzelf niet mag vervangen (bijvoorbeeld Program Files).\n\n" +
+                    "Download de nieuwe versie handmatig; de releasepagina wordt geopend.", "Update", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                try { Process.Start(u.HtmlUrl); } catch { }
+                return;
+            }
+
+            if (obd != null) await DisconnectAsync();
+            UseWaitCursor = true;
+            try
+            {
+                string file = await Updater.DownloadAsync(u, Updater.LoadToken(), new Progress<int>(p => SetStatus($"Update {u.Version} downloaden… {p}%")));
+                string backup = Updater.BackupData();
+                if (backup != null) Log("Reservekopie van de garage: " + backup);
+                SaveSettings();
+                SaveGarage();
+                Updater.InstallAndRestart(file);
+                Application.Exit();
+            }
+            catch (Exception ex)
+            {
+                SetStatus("Update mislukt: " + ex.Message);
+                Log("Update mislukt: " + ex);
+                MessageBox.Show(this, "De update is niet gelukt; de huidige versie blijft gewoon werken.\n\n" + ex.Message, "Update", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            finally { UseWaitCursor = false; }
+        }
         // =====================================================================
         //  Mijn auto's (garage)
         // =====================================================================
@@ -2124,6 +2276,9 @@ namespace OBD2Scanner
                 if (d.TryGetValue("baud", out var baud) && int.TryParse(baud, out int bi) && bi < cbBaud.Items.Count) cbBaud.SelectedIndex = bi;
                 if (d.TryGetValue("protocol", out var pr) && int.TryParse(pr, out int pi) && pi < cbProtocol.Items.Count) cbProtocol.SelectedIndex = pi;
                 if (d.TryGetValue("demo", out var demo)) chkDemo.Checked = demo == "1";
+                if (d.TryGetValue("updateRepo", out var ur) && ur.Trim().Length > 0) txtUpdateRepo.Text = ur.Trim();
+                if (d.TryGetValue("updateAuto", out var ua)) chkUpdateAuto.Checked = ua == "1";
+                if (d.TryGetValue("updateLastCheck", out var lc) && long.TryParse(lc, out long ticks)) updateLastCheck = new DateTime(ticks);
             }
             catch { }
         }
@@ -2138,13 +2293,19 @@ namespace OBD2Scanner
                     "poort=" + ((cbPort.SelectedItem as PortItem)?.Port ?? ""),
                     "baud=" + cbBaud.SelectedIndex,
                     "protocol=" + cbProtocol.SelectedIndex,
-                    "demo=" + (chkDemo.Checked ? "1" : "0")
+                    "demo=" + (chkDemo.Checked ? "1" : "0"),
+                    "updateRepo=" + txtUpdateRepo.Text.Trim(),
+                    "updateAuto=" + (chkUpdateAuto.Checked ? "1" : "0"),
+                    "updateLastCheck=" + updateLastCheck.Ticks
                 });
             }
             catch { }
         }
     }
 }
+
+
+
 
 
 

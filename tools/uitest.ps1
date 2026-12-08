@@ -15,6 +15,7 @@ function Shot($file) { $bmp = New-Object Drawing.Bitmap $form.Width, $form.Heigh
 
 $testGarage = Join-Path $env:TEMP "obd2-uitest-garage.json"; Remove-Item $testGarage -ErrorAction SilentlyContinue
 $form.GetType().GetField("garage", $BF).SetValue($form, (New-Object OBD2Scanner.Garage $testGarage))
+(F 'chkUpdateAuto').Checked = $false
 $form.Show(); Pump 500
 (F 'chkDemo').Checked = $true
 Wait (M 'ConnectAsync'); Pump 500
@@ -65,9 +66,13 @@ $tabs.SelectedTab = (F 'pageLog'); Pump 500
 Shot "5-log.png"
 $form.Width = 700; $form.Height = 400; Pump 500; $tabs.SelectedTab = (F 'pageLive'); Pump 500
 "Klein venster OK"
+$form.Width = 1240; $form.Height = 800; $tabs.SelectedTab = (F 'pageHelp'); Pump 500
+Shot "10-help-updates.png"
+(F 'chkUpdateAuto').Checked = $true
 $form.Close(); Pump 2000
 "Garagebestand: " + (Test-Path $testGarage) + ", " + (Get-Item $testGarage).Length + " bytes"
 "klaar"
+
 
 
 
