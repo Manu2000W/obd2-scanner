@@ -38,6 +38,7 @@ namespace OBD2Scanner
 
         // ---- Bediening ----
         private ComboBox cbPort, cbBaud, cbProtocol;
+        private const string AutoPort = "Automatisch zoeken (alle poorten)";
         private Button btnConnect, btnRefreshPorts;
         private CheckBox chkDemo;
         private ToolStripStatusLabel stState, stAdapter, stProtocol, stVoltage;
@@ -990,8 +991,10 @@ namespace OBD2Scanner
         {
             string prev = (cbPort.SelectedItem as PortItem)?.Port;
             cbPort.Items.Clear();
-            foreach (var p in PortInfo.GetPorts()) cbPort.Items.Add(p);
-            if (cbPort.Items.Count == 0) { cbPort.Items.Add("(geen COM-poorten gevonden)"); cbPort.SelectedIndex = 0; return; }
+            var ports = PortInfo.GetPorts();
+            if (ports.Count == 0) { cbPort.Items.Add("(geen COM-poorten gevonden)"); cbPort.SelectedIndex = 0; return; }
+            cbPort.Items.Add(AutoPort);
+            foreach (var p in ports) cbPort.Items.Add(p);
             int idx = cbPort.Items.Cast<object>().ToList().FindIndex(o => (o as PortItem)?.Port == prev);
             cbPort.SelectedIndex = idx >= 0 ? idx : 0;
         }
@@ -1007,9 +1010,32 @@ namespace OBD2Scanner
                 if (chkDemo.Checked) link = new SimulatorLink();
                 else
                 {
-                    if (!(cbPort.SelectedItem is PortItem pi)) throw new InvalidOperationException("Kies eerst een COM-poort. Geen poort in de lijst? Sluit de adapter aan of koppel hem via Bluetooth en klik op ↻.");
                     int baud = cbBaud.SelectedIndex <= 0 ? 0 : int.Parse(cbBaud.Text);
-                    link = await Task.Run(() => SerialLink.OpenAuto(pi.Port, baud, SetStatus));
+                    if (Equals(cbPort.SelectedItem, AutoPort))
+                    {
+                        // Alle poorten proberen: USB eerst, Bluetooth als laatste (openen kan daar lang duren).
+                        var candidates = cbPort.Items.OfType<PortItem>().OrderBy(p => p.IsBluetooth).ToList();
+                        link = await Task.Run(() =>
+                        {
+                            var errors = new List<string>();
+                            foreach (var p in candidates)
+                            {
+                                try { return (IObdLink)SerialLink.OpenAuto(p.Port, baud, SetStatus); }
+                                catch (Exception ex) { errors.Add(p.Port + ": " + ex.Message.Split('\n')[0]); }
+                            }
+                            throw new IOException("Op geen enkele COM-poort is een ELM327-adapter gevonden.\n\n" + string.Join("\n", errors) +
+                                "\n\nIs de adapter aangesloten (USB) of gekoppeld (Bluetooth), en krijgt hij stroom (contact aan)?");
+                        });
+                        string found = link.Description.Split(' ')[0];
+                        int fi = cbPort.Items.Cast<object>().ToList().FindIndex(o => (o as PortItem)?.Port == found);
+                        if (fi >= 0) cbPort.SelectedIndex = fi;
+                        Log("Adapter automatisch gevonden op " + found);
+                    }
+                    else
+                    {
+                        if (!(cbPort.SelectedItem is PortItem pi)) throw new InvalidOperationException("Kies eerst een COM-poort. Geen poort in de lijst? Sluit de adapter aan of koppel hem via Bluetooth en klik op ↻.");
+                        link = await Task.Run(() => SerialLink.OpenAuto(pi.Port, baud, SetStatus));
+                    }
                 }
 
                 e = new Elm327(link);
@@ -1670,6 +1696,7 @@ namespace OBD2Scanner
         }
     }
 }
+
 
 
 
