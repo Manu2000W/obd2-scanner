@@ -119,6 +119,9 @@ namespace OBD2Scanner
             };
             voltTimer.Start();
 
+            // Timers stoppen zodra het venster dicht is, anders schrijven ze naar al verwijderde controls.
+            FormClosed += (s, e) => { logTimer.Stop(); voltTimer.Stop(); logTimer.Dispose(); voltTimer.Dispose(); };
+
             FormClosing += async (s, e) =>
             {
                 SaveSettings();
@@ -216,7 +219,9 @@ namespace OBD2Scanner
         private TabPage BuildOverviewPage()
         {
             var page = new TabPage("Overzicht") { Padding = new Padding(S(6)) };
-            var bar = Bar(Btn("Vernieuwen", b => RunAsync("Overzicht vernieuwen", RefreshOverviewAsync, b)));
+            var bar = Bar(Btn("Vernieuwen", b => RunAsync("Overzicht vernieuwen", RefreshOverviewAsync, b)),
+                Btn("VIN decoderen…", b => { DecodeVinManually(); return Task.CompletedTask; }, needsConn: false),
+                Btn("Online opzoeken…", b => { LookupVinOnline(); return Task.CompletedTask; }, needsConn: false));
             lblMil = new Label { Dock = DockStyle.Top, Height = S(46), TextAlign = ContentAlignment.MiddleCenter, Font = new Font("Segoe UI", 13F, FontStyle.Bold) };
 
             var table = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Padding = new Padding(0, S(6), 0, 0) };
@@ -228,7 +233,7 @@ namespace OBD2Scanner
             var kv = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, AutoScroll = true };
             kv.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(170)));
             kv.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            string[] keys = { "VIN (chassisnummer)", "Regelmodule", "Kalibratie-ID", "OBD-norm", "Brandstoftype", "Protocol", "Adapter", "Verbinding", "Accuspanning", "Ondersteunde PID's" };
+            string[] keys = { "VIN (chassisnummer)", "Voertuig (uit VIN)", "Regelmodule", "Kalibratie-ID", "OBD-norm", "Brandstoftype", "Protocol", "Adapter", "Verbinding", "Accuspanning", "Ondersteunde PID's" };
             foreach (var k in keys)
             {
                 kv.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -1156,7 +1161,8 @@ namespace OBD2Scanner
                 : "onbekend";
 
             string vin = await obd.ReadVinAsync();
-            info["VIN (chassisnummer)"].Text = vin ?? "(niet beschikbaar)";
+            info["VIN (chassisnummer)"].Text = vin ?? "(niet beschikbaar – gebruik 'VIN decoderen…')";
+            ShowVehicle(vin);
             if (!elm.IsDemo) SelectProfileForVin(vin);
             info["Regelmodule"].Text = await obd.ReadEcuNameAsync() ?? "(niet beschikbaar)";
             info["Kalibratie-ID"].Text = await obd.ReadCalibrationIdAsync() ?? "(niet beschikbaar)";
@@ -1203,6 +1209,60 @@ namespace OBD2Scanner
             lvReady.EndUpdate();
         }
 
+        private string lastVin;
+
+        private void ShowVehicle(string vin)
+        {
+            lastVin = vin;
+            info["Voertuig (uit VIN)"].Text = vin == null ? "–" : VinDecoder.Decode(vin).Summary;
+        }
+
+        private void DecodeVinManually()
+        {
+            string vin = Prompt("VIN decoderen",
+                "Voer het chassisnummer (17 tekens) in. Je vindt het op het kentekenbewijs, onder de voorruit of in de deurstijl.",
+                lastVin ?? "");
+            if (vin == null) return;
+            var vi = VinDecoder.Decode(vin);
+            if (!vi.Valid) { MessageBox.Show(this, vi.Error, "VIN decoderen", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+            info["VIN (chassisnummer)"].Text = vi.Vin + (obd == null ? "  (handmatig ingevoerd)" : "");
+            ShowVehicle(vi.Vin);
+            SelectProfileForVin(vi.Vin);
+            tabs.SelectedTab = pageOverview;
+        }
+
+        private void LookupVinOnline()
+        {
+            if (string.IsNullOrEmpty(lastVin))
+            {
+                MessageBox.Show(this, "Er is nog geen VIN bekend. Verbind met de auto of gebruik 'VIN decoderen…'.", "Online opzoeken", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            var answer = MessageBox.Show(this,
+                "Het VIN wordt naar het klembord gekopieerd en de gratis VIN-decoder van de Amerikaanse NHTSA wordt in je browser geopend. " +
+                "Plak het VIN daar (Ctrl+V) in het zoekveld.\n\n" +
+                "De app stuurt zelf niets naar internet. De NHTSA-decoder is het meest compleet voor auto's voor de Amerikaanse markt; " +
+                "bij Europese auto's geeft hij vaak alleen merk, model en motor.\n\nDoorgaan?",
+                "Online opzoeken", MessageBoxButtons.OKCancel, MessageBoxIcon.Information);
+            if (answer != DialogResult.OK) return;
+            try { Clipboard.SetText(lastVin); } catch { }
+            try { Process.Start("https://vpic.nhtsa.dot.gov/decoder/"); } catch { }
+        }
+
+        /// <summary>Eenvoudig invoervenster.</summary>
+        private string Prompt(string title, string text, string value)
+        {
+            using (var f = new Form { Text = title, FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent, MinimizeBox = false, MaximizeBox = false, ClientSize = new Size(S(460), S(150)), Font = Font })
+            {
+                var lbl = new Label { Text = text, Left = S(12), Top = S(10), Width = S(436), Height = S(44) };
+                var tb = new TextBox { Text = value, Left = S(12), Top = S(60), Width = S(436), CharacterCasing = CharacterCasing.Upper, MaxLength = 20, Font = new Font("Consolas", 11F) };
+                var ok = new Button { Text = "OK", DialogResult = DialogResult.OK, Left = S(276), Top = S(105), Width = S(80), Height = S(30) };
+                var cancel = new Button { Text = "Annuleren", DialogResult = DialogResult.Cancel, Left = S(366), Top = S(105), Width = S(82), Height = S(30) };
+                f.Controls.AddRange(new Control[] { lbl, tb, ok, cancel });
+                f.AcceptButton = ok; f.CancelButton = cancel;
+                return f.ShowDialog(this) == DialogResult.OK ? tb.Text.Trim() : null;
+            }
+        }
         private async Task UpdateVoltageAsync()
         {
             if (elm == null) return;
@@ -1636,7 +1696,7 @@ namespace OBD2Scanner
 
         private void FlushLog()
         {
-            if (logQueue.IsEmpty || txtLog == null) return;
+            if (logQueue.IsEmpty || txtLog == null || txtLog.IsDisposed || IsDisposed) return;
             var sb = new StringBuilder();
             while (logQueue.TryDequeue(out var line)) sb.AppendLine(line);
             if (txtLog.TextLength > 400000) txtLog.Text = txtLog.Text.Substring(txtLog.TextLength - 200000);
@@ -1696,6 +1756,8 @@ namespace OBD2Scanner
         }
     }
 }
+
+
 
 
 

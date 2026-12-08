@@ -53,6 +53,7 @@ $tabs.SelectedTab = (F 'pageLog'); Pump 500
 Shot "5-log.png"
 $form.Width = 700; $form.Height = 400; Pump 500; $tabs.SelectedTab = (F 'pageLive'); Pump 500
 "Klein venster OK"
-$form.Close(); Pump 300
+$form.Close(); Pump 2000
 "klaar"
+
 
