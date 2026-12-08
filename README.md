@@ -8,13 +8,14 @@ Het programma gebruikt .NET Framework 4.8, dat standaard in Windows zit.
 ![Overzicht](screenshots/1-overzicht.png)
 ![Live data](screenshots/3-livedata.png)
 ![Alle modules](screenshots/6-alle-modules.png)
+![Alle modules – BMW/Mini](screenshots/6b-alle-modules-bmw.png)
 ![Oudere auto's – Lexus/Toyota](screenshots/7-lexus-toyota.png)
 ![Oudere auto's – BMW](screenshots/8-bmw.png)
 
 ## Functies
 - **Overzicht**: VIN, regelmodule, kalibratie-ID, OBD-norm, protocol, accuspanning, status van het storingslampje (MIL) en readiness-monitors
 - **Foutcodes**: opgeslagen, wachtende en permanente codes met Nederlandse omschrijving, foutcodes wissen (met bevestiging), freeze frame en rapport als .txt
-- **Alle modules**: zoekt alle regelmodules op de CAN-bus (ABS, airbag, automaat, instrumentenpaneel, …) en leest en wist hun foutcodes via UDS, KWP2000 of OBD. Alleen voor auto's met CAN-diagnose (meestal vanaf ±2008)
+- **Alle modules**: zoekt alle regelmodules op de CAN-bus (ABS, airbag, automaat, instrumentenpaneel, …) en leest en wist hun foutcodes via UDS, KWP2000 of OBD. Alleen voor auto's met CAN-diagnose (meestal vanaf ±2008). Met **voertuigprofielen** (Generiek, Toyota/Lexus, BMW/Mini via gateway 6F1 met extended addressing, VW-groep); het profiel wordt automatisch gekozen op basis van het VIN. Knop **Module-info** leest onderdeel-/softwarenummers
 - **Oudere auto's** → **Lexus/Toyota**: ABS, VSC en airbag van oudere Toyota/Lexus (±1998–2005) uitlezen met knippercodes (TC–CG), opzoektabel, wissen van ABS-codes en het resetten van het onderhoudslampje. Eigen codes: `toyota_knippercodes.csv` (`ABS;32;omschrijving`)
 - **Oudere auto's** → **BMW (ronde 20-polige stekker)**: motor uitlezen via OBD-2 met een 20→16-verloopstuk, pinbezetting, service-indicator resetten. DS2-modules (ABS, airbag, …) vereisen een K+DCAN-kabel
 - **Live data**: alle ondersteunde mode-01-parameters met min/max, tot 4 grafieken en opname naar CSV (Excel)
@@ -28,6 +29,11 @@ Adapters die alleen Bluetooth LE ondersteunen (vaak voor iPhone bedoeld) en wifi
 
 ## Eigen foutcode-omschrijvingen
 Zet naast de .exe een bestand `foutcodes.csv` met regels in de vorm `P1234;Omschrijving`.
+
+## Voertuigprofielen
+Profielen zijn JSON-bestanden in de map `profielen` naast de .exe (of `%APPDATA%\OBD2Scanner\profielen`). Via **Alle modules → Profielenmap…** worden de ingebouwde profielen daar als voorbeeld neergezet. Per profiel: `modules` (adres → naam), `foutcodes` (code → omschrijving), `dids` (voor Module-info), `vinBegin` (automatische keuze), `adressering` (`standaard` of `bmw`). Een profiel met dezelfde naam vervangt het ingebouwde.
+
+BMW/Mini vereist een adapter die `ATCEA` (extended addressing) ondersteunt, zoals OBDLink of vLinker.
 
 ## Bouwen
 ```

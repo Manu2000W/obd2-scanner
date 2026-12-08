@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -8,52 +9,87 @@ namespace OBD2Scanner
 {
     public sealed class ModuleDtc
     {
-        public string Code { get; set; }      // bv. C1241 of B0001-1A
+        public string Code { get; set; }      // bv. C1241, B0001-1A of BMW-hex 2A87
         public string Status { get; set; }
         public string Description { get; set; }
     }
 
     public sealed class EcuModule
     {
+        /// <summary>Standaard: CAN-ID van het verzoek (bv. 7B0). BMW: extended adres (bv. 12).</summary>
+        public int Address { get; set; }
+        public bool Extended { get; set; }
         public int RequestId { get; set; }
         public int ResponseId { get; set; }
-        public string Name => ModuleScanner.ModuleName(RequestId);
+        public string Name { get; set; }
         /// <summary>Werkende leesmethode: UDS, KWP of OBD (null = nog niet bepaald).</summary>
         public string Method { get; set; }
         public List<ModuleDtc> Dtcs { get; } = new List<ModuleDtc>();
         public string Error { get; set; }
         public bool Read { get; set; }
-        public string Label => $"{RequestId:X3}  {Name}";
+        public string AddressText => Extended ? Address.ToString("X2") : Address.ToString("X3");
+        public string Label => $"{AddressText}  {Name}";
+        public string Route => Extended ? $"{RequestId:X3}/{Address:X2} → {ResponseId:X3}" : $"{RequestId:X3} → {ResponseId:X3}";
     }
 
     /// <summary>
-    /// Zoekt regelmodules op de CAN-bus (11-bit, 0x700–0x7F7) en leest/wist hun foutcodes
-    /// via UDS (ISO 14229), KWP2000-op-CAN of OBD-mode 03/04 op het fysieke adres.
-    /// Werkt alleen bij auto's met CAN-diagnose (meestal vanaf ±2008).
+    /// Zoekt regelmodules op de CAN-bus en leest/wist hun foutcodes via UDS (ISO 14229),
+    /// KWP2000-op-CAN of OBD-mode 03/04 op het fysieke adres.
+    /// Standaard adressering: elk module een eigen 11-bit ID (antwoord meestal ID+8).
+    /// BMW/Mini: alles via de gateway (6F1) met het moduleadres als eerste databyte (extended addressing).
     /// </summary>
     public sealed class ModuleScanner
     {
         private readonly Elm327 elm;
-        public ModuleScanner(Elm327 elm) { this.elm = elm; }
+        public VehicleProfile Profile { get; }
+
+        public ModuleScanner(Elm327 elm, VehicleProfile profile)
+        {
+            this.elm = elm;
+            Profile = profile;
+        }
 
         public bool Supported => elm.ProtocolNumber == "6" || elm.ProtocolNumber == "8";
 
-        public async Task<List<EcuModule>> ScanAsync(IProgress<(int Done, int Total, string Text)> progress, CancellationToken ct)
+        // ------------------------------------------------------------------
+        //  Zoeken
+        // ------------------------------------------------------------------
+        public async Task<List<EcuModule>> ScanAsync(bool onlyKnown, IProgress<(int Done, int Total, string Text)> progress, CancellationToken ct)
         {
             var found = new Dictionary<int, EcuModule>();
-            var ids = Enumerable.Range(0x700, 0xF8).Where(id => id != 0x7DF && (id < 0x7E8 || id > 0x7EF)).ToList();
+            List<int> addrs = onlyKnown && Profile.Modules.Count > 0
+                ? Profile.Modules.Keys.OrderBy(a => a).ToList()
+                : Enumerable.Range(Profile.ScanFrom, Math.Max(0, Profile.ScanTo - Profile.ScanFrom + 1)).ToList();
+            if (Profile.IsBmw) addrs.RemoveAll(a => a == 0xF1 || a == 0xDF || a > 0xFF);
+            else addrs.RemoveAll(a => a == 0x7DF || (a >= 0x7E8 && a <= 0x7EF));
+
             int canErrors = 0;
             try
             {
-                foreach (var cmd in new[] { "ATH1", "ATAT0", "ATST19", "ATCF700", "ATCM700" })
-                    await elm.SendAsync(cmd, 1500);
+                if (Profile.IsBmw)
+                {
+                    foreach (var cmd in new[] { "ATH1", "ATAT0", "ATST19", "ATSH6F1", "ATCF600", "ATCM700" })
+                        await elm.SendAsync(cmd, 1500);
+                    string test = await elm.SendAsync("ATCEA" + addrs.FirstOrDefault().ToString("X2"), 1500);
+                    if (test.Contains("?"))
+                        throw new InvalidOperationException(
+                            "Deze adapter ondersteunt geen 'extended addressing' (ATCEA). Dat is nodig voor BMW/Mini.\n\n" +
+                            "Gebruik een OBDLink (SX/MX+/EX) of vLinker; goedkope ELM327-klonen kunnen dit meestal niet.");
+                }
+                else
+                {
+                    foreach (var cmd in new[] { "ATH1", "ATAT0", "ATST19", "ATCF700", "ATCM700" })
+                        await elm.SendAsync(cmd, 1500);
+                }
 
-                for (int i = 0; i < ids.Count; i++)
+                for (int i = 0; i < addrs.Count; i++)
                 {
                     ct.ThrowIfCancellationRequested();
-                    int id = ids[i];
-                    progress?.Report((i, ids.Count, $"Adres {id:X3} ({found.Count} gevonden)"));
-                    await elm.SendAsync($"ATSH{id:X3}", 1500);
+                    int a = addrs[i];
+                    string aText = Profile.IsBmw ? a.ToString("X2") : a.ToString("X3");
+                    progress?.Report((i, addrs.Count, $"Adres {aText} ({found.Count} gevonden)"));
+
+                    await elm.SendAsync(Profile.IsBmw ? $"ATCEA{a:X2}" : $"ATSH{a:X3}", 1500);
                     string raw = await elm.SendAsync("3E00", 1500);
                     if (raw.ToUpperInvariant().Contains("CAN ERROR") && ++canErrors >= 5)
                         throw new InvalidOperationException("De adapter meldt herhaaldelijk 'CAN ERROR'. Staat het contact aan en is dit een CAN-auto?");
@@ -62,31 +98,45 @@ namespace OBD2Scanner
                     {
                         bool positive = payload.Length >= 1 && payload[0] == 0x7E;
                         bool negative = payload.Length >= 2 && payload[0] == 0x7F && payload[1] == 0x3E;
-                        if ((positive || negative) && !found.ContainsKey(id))
-                            found[id] = new EcuModule { RequestId = id, ResponseId = respId };
+                        if (!(positive || negative) || found.ContainsKey(a)) continue;
+                        if (Profile.IsBmw && respId != 0x600 + a) continue;   // antwoord van een andere module
+                        found[a] = new EcuModule
+                        {
+                            Address = a,
+                            Extended = Profile.IsBmw,
+                            RequestId = Profile.IsBmw ? 0x6F1 : a,
+                            ResponseId = respId,
+                            Name = Profile.ModuleName(a),
+                        };
                     }
                 }
-                progress?.Report((ids.Count, ids.Count, $"{found.Count} module(s) gevonden"));
+                progress?.Report((addrs.Count, addrs.Count, $"{found.Count} module(s) gevonden"));
             }
             finally
             {
                 await elm.RestoreSessionAsync();
             }
-            return found.Values.OrderBy(m => m.RequestId).ToList();
+            return found.Values.OrderBy(m => m.Address).ToList();
         }
 
-        /// <summary>Leest regels als "7E8 02 7E 00" (headers aan, single frames).</summary>
-        private static IEnumerable<(int Id, byte[] Payload)> ParseHeaderLines(string raw)
+        /// <summary>
+        /// Leest regels als "7E8 02 7E 00" of (BMW) "612 F1 02 7E 00" (headers aan, single frames).
+        /// </summary>
+        public static IEnumerable<(int Id, byte[] Payload)> ParseHeaderLines(string raw)
         {
             foreach (var line in raw.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
             {
-                var t = line.Trim().Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
-                if (t.Length < 3 || t[0].Length != 3) continue;
-                int id; byte pci;
-                try { id = Convert.ToInt32(t[0], 16); pci = Convert.ToByte(t[1], 16); } catch { continue; }
+                var t = line.Trim().Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).ToList();
+                if (t.Count < 3 || t[0].Length != 3) continue;
+                int id;
+                try { id = Convert.ToInt32(t[0], 16); } catch { continue; }
+                if (t[1].Equals("F1", StringComparison.OrdinalIgnoreCase)) t.RemoveAt(1);   // extended adres van de tester
+                if (t.Count < 2) continue;
+                byte pci;
+                try { pci = Convert.ToByte(t[1], 16); } catch { continue; }
                 if ((pci & 0xF0) != 0) continue;                       // alleen single frames
                 var bytes = new List<byte>();
-                for (int k = 2; k < t.Length && bytes.Count < (pci & 0x0F); k++)
+                for (int k = 2; k < t.Count && bytes.Count < (pci & 0x0F); k++)
                 {
                     try { bytes.Add(Convert.ToByte(t[k], 16)); } catch { break; }
                 }
@@ -96,10 +146,22 @@ namespace OBD2Scanner
 
         private async Task SelectAsync(EcuModule m)
         {
-            foreach (var cmd in new[] { "ATH0", $"ATSH{m.RequestId:X3}", $"ATCRA{m.ResponseId:X3}", $"ATFCSH{m.RequestId:X3}", "ATFCSD300000", "ATFCSM1" })
-                await elm.SendAsync(cmd, 1500);
+            var cmds = m.Extended
+                ? new[] { "ATH0", "ATSH6F1", $"ATCEA{m.Address:X2}", $"ATCRA{m.ResponseId:X3}", "ATFCSH6F1", $"ATFCSD{m.Address:X2}300000", "ATFCSM1" }
+                : new[] { "ATH0", $"ATSH{m.RequestId:X3}", $"ATCRA{m.ResponseId:X3}", $"ATFCSH{m.RequestId:X3}", "ATFCSD300000", "ATFCSM1" };
+            foreach (var cmd in cmds) await elm.SendAsync(cmd, 1500);
         }
 
+        /// <summary>Verzoek aan de geselecteerde module; bij BMW wordt een eventueel meegestuurd F1-adresbyte verwijderd.</summary>
+        private async Task<ObdResponse> QueryAsync(EcuModule m, string request, int timeout)
+        {
+            var r = await elm.QueryAsync(request, timeout);
+            return m.Extended ? r.WithoutLeadingByte(0xF1) : r;
+        }
+
+        // ------------------------------------------------------------------
+        //  Foutcodes lezen
+        // ------------------------------------------------------------------
         public async Task ReadDtcsAsync(IEnumerable<EcuModule> modules, IProgress<(int Done, int Total, string Text)> progress, CancellationToken ct)
         {
             var list = modules.ToList();
@@ -129,7 +191,7 @@ namespace OBD2Scanner
             // 1) UDS: ReadDTCInformation, reportDTCByStatusMask
             if (m.Method == null || m.Method == "UDS")
             {
-                var r = await elm.QueryAsync("1902FF", 6000);
+                var r = await QueryAsync(m, "1902FF", 6000);
                 var p = r.FirstPayload(0x59, 0x02);
                 if (p != null)
                 {
@@ -138,8 +200,7 @@ namespace OBD2Scanner
                     {
                         byte st = p[i + 3];
                         if ((st & 0x8D) == 0) continue;               // geen actuele/bevestigde/wachtende storing
-                        string code5 = DtcDatabase.Decode(p[i], p[i + 1]);
-                        AddDtc(m, $"{code5}-{p[i + 2]:X2}", UdsStatus(st), Describe(code5, p[i + 2]));
+                        AddDtc(m, UdsCode(p[i], p[i + 1], p[i + 2]), UdsStatus(st), DescribeUds(p[i], p[i + 1], p[i + 2]));
                     }
                     return;
                 }
@@ -149,7 +210,7 @@ namespace OBD2Scanner
             // 2) KWP2000: readDTCByStatus
             if (m.Method == null || m.Method == "KWP")
             {
-                var r = await elm.QueryAsync("1802FF00", 6000);
+                var r = await QueryAsync(m, Profile.KwpRead, 6000);
                 var p = r.FirstPayload(0x58);
                 if (p != null)
                 {
@@ -157,8 +218,7 @@ namespace OBD2Scanner
                     for (int i = 1; i + 2 < p.Length; i += 3)
                     {
                         if ((p[i] | p[i + 1]) == 0) continue;
-                        string code = DtcDatabase.Decode(p[i], p[i + 1]);
-                        AddDtc(m, code, $"status {p[i + 2]:X2}", DtcDatabase.Describe(code));
+                        AddDtc(m, KwpCode(p[i], p[i + 1]), KwpStatus(p[i + 2]), DescribeKwp(p[i], p[i + 1]));
                     }
                     return;
                 }
@@ -169,7 +229,7 @@ namespace OBD2Scanner
             bool any = false;
             foreach (var (mode, kind) in new[] { ("03", "opgeslagen"), ("07", "in afwachting") })
             {
-                var r = await elm.QueryAsync(mode, 6000);
+                var r = await QueryAsync(m, mode, 6000);
                 byte head = (byte)(Convert.ToByte(mode, 16) + 0x40);
                 foreach (var p in r.Payloads(head))
                 {
@@ -179,7 +239,7 @@ namespace OBD2Scanner
                     {
                         if ((p[i] | p[i + 1]) == 0) continue;
                         string code = DtcDatabase.Decode(p[i], p[i + 1]);
-                        AddDtc(m, code, kind, DtcDatabase.Describe(code));
+                        AddDtc(m, code, kind, Lookup(code) ?? DtcDatabase.Describe(code));
                     }
                 }
                 if (!any && mode == "03") { m.Error = "Leesmethode niet herkend (" + Why(r) + ")"; return; }
@@ -196,18 +256,20 @@ namespace OBD2Scanner
         private static string Why(ObdResponse r)
             => r.NegativeCode is byte nrc ? $"{ObdService.NrcText(nrc)}, NRC {nrc:X2}" : r.Error;
 
+        // ------------------------------------------------------------------
+        //  Wissen en module-info
+        // ------------------------------------------------------------------
         public async Task<(bool Ok, string Message)> ClearDtcsAsync(EcuModule m)
         {
             if (m.Method == null) return (false, "Lees eerst de foutcodes van deze module.");
             try
             {
                 await SelectAsync(m);
-                ObdResponse r;
                 switch (m.Method)
                 {
-                    case "UDS": r = await elm.QueryAsync("14FFFFFF", 10000); return Result(r, 0x54);
-                    case "KWP": r = await elm.QueryAsync("14FF00", 10000); return Result(r, 0x54);
-                    default: r = await elm.QueryAsync("04", 10000); return Result(r, 0x44);
+                    case "UDS": return Result(await QueryAsync(m, Profile.UdsClear, 10000), 0x54);
+                    case "KWP": return Result(await QueryAsync(m, Profile.KwpClear, 10000), 0x54);
+                    default: return Result(await QueryAsync(m, "04", 10000), 0x44);
                 }
             }
             finally
@@ -219,7 +281,77 @@ namespace OBD2Scanner
         private static (bool, string) Result(ObdResponse r, byte positive)
             => r.Payloads(positive).Any() ? (true, "Gewist.") : (false, "Geweigerd: " + Why(r));
 
-        // ---------- Teksten ----------
+        /// <summary>Leest identificatie: UDS-DID's uit het profiel, of KWP 1A 80.</summary>
+        public async Task<List<(string Name, string Value)>> ReadInfoAsync(EcuModule m)
+        {
+            var result = new List<(string, string)>();
+            try
+            {
+                await SelectAsync(m);
+                if (m.Method != "KWP")
+                {
+                    foreach (var did in Profile.Dids)
+                    {
+                        var r = await QueryAsync(m, "22" + did.Did, 4000);
+                        var p = r.FirstPayload(0x62, Convert.ToByte(did.Did.Substring(0, 2), 16), Convert.ToByte(did.Did.Substring(2, 2), 16));
+                        if (p != null) result.Add(($"{did.Name} ({did.Did})", Format(p, did.Format)));
+                    }
+                }
+                if (result.Count == 0)
+                {
+                    var r = await QueryAsync(m, "1A80", 4000);
+                    var p = r.FirstPayload(0x5A, 0x80);
+                    if (p != null) result.Add(("Identificatie (KWP 1A 80)", Format(p, "ascii") + "\r\n   HEX: " + BitConverter.ToString(p).Replace("-", " ")));
+                }
+            }
+            finally
+            {
+                await elm.RestoreSessionAsync();
+            }
+            return result;
+        }
+
+        private static string Format(byte[] p, string fmt)
+        {
+            if (fmt.Equals("hex", StringComparison.OrdinalIgnoreCase)) return BitConverter.ToString(p).Replace("-", " ");
+            var sb = new StringBuilder();
+            foreach (var b in p) if (b >= 0x20 && b < 0x7F) sb.Append((char)b);
+            string s = sb.ToString().Trim();
+            return s.Length >= Math.Max(1, p.Length / 2) ? s : BitConverter.ToString(p).Replace("-", " ");
+        }
+
+        // ------------------------------------------------------------------
+        //  Codes en teksten
+        // ------------------------------------------------------------------
+        private string UdsCode(byte a, byte b, byte c)
+            => Profile.HexCodes ? $"{a:X2}{b:X2}{c:X2}" : $"{DtcDatabase.Decode(a, b)}-{c:X2}";
+
+        private string KwpCode(byte a, byte b)
+            => Profile.HexCodes ? $"{a:X2}{b:X2}" : DtcDatabase.Decode(a, b);
+
+        private string Lookup(string code)
+            => Profile.Codes.TryGetValue(code, out var t) ? t : null;
+
+        private string DescribeUds(byte a, byte b, byte c)
+        {
+            string code = UdsCode(a, b, c);
+            string own = Lookup(code) ?? (Profile.HexCodes ? Lookup($"{a:X2}{b:X2}") : null);
+            if (own != null) return own;
+            if (Profile.HexCodes) return "Fabrikantcode – omschrijving toevoegen in het profiel ('foutcodes')";
+            string code5 = DtcDatabase.Decode(a, b);
+            string d = Lookup(code5) ?? DtcDatabase.Describe(code5);
+            string f = FailureType(c);
+            return f == null ? d : $"{d} – {f}";
+        }
+
+        private string DescribeKwp(byte a, byte b)
+        {
+            string code = KwpCode(a, b);
+            return Lookup(code) ?? (Profile.HexCodes ? "Fabrikantcode – omschrijving toevoegen in het profiel ('foutcodes')" : DtcDatabase.Describe(code));
+        }
+
+        private static string KwpStatus(byte st) => $"status {st:X2}";
+
         private static string UdsStatus(byte st)
         {
             var parts = new List<string>();
@@ -228,13 +360,6 @@ namespace OBD2Scanner
             if ((st & 0x01) != 0) parts.Add("nu actief");
             if ((st & 0x80) != 0) parts.Add("lampje aan");
             return parts.Count == 0 ? $"status {st:X2}" : string.Join(", ", parts);
-        }
-
-        private static string Describe(string code5, byte ftb)
-        {
-            string d = DtcDatabase.Describe(code5);
-            string f = FailureType(ftb);
-            return f == null ? d : $"{d} – {f}";
         }
 
         /// <summary>Failure Type Byte volgens SAE J2012 / ISO 15031-6 (meest voorkomende).</summary>
@@ -259,34 +384,6 @@ namespace OBD2Scanner
                 case 0x87: return "bericht ontbreekt";
                 case 0x96: return "interne fout van onderdeel";
                 default: return $"subtype {b:X2}";
-            }
-        }
-
-        /// <summary>Bekende diagnose-adressen. Adressen verschillen per merk; de naam is een indicatie.</summary>
-        public static string ModuleName(int id)
-        {
-            switch (id)
-            {
-                case 0x7E0: return "Motor (ECM)";
-                case 0x7E1: return "Transmissie (TCM)";
-                case 0x7E2: return "Hybride / 3e aandrijfmodule";
-                case 0x7E3: return "Aandrijfmodule #4";
-                case 0x7B0: return "ABS / VSC (Toyota/Lexus)";
-                case 0x780: return "Airbag / SRS (Toyota/Lexus)";
-                case 0x7C0: return "Instrumentenpaneel (Toyota/Lexus)";
-                case 0x7C4: return "Airco (Toyota/Lexus)";
-                case 0x750: return "Gateway / carrosserie (Toyota/Lexus)";
-                case 0x710: return "Gateway (VW-groep)";
-                case 0x713: return "Remmen / ABS (VW-groep)";
-                case 0x714: return "Instrumentenpaneel (VW-groep)";
-                case 0x715: return "Airbag (VW-groep)";
-                case 0x760: return "ABS (Ford)";
-                case 0x737: return "Airbag (Ford)";
-                case 0x720: return "Instrumentenpaneel (Ford)";
-                case 0x726: return "Carrosseriemodule (Ford)";
-                case 0x7D1: return "ABS / ESP (Hyundai/Kia)";
-                case 0x7D2: return "Airbag (Hyundai/Kia)";
-                default: return "Onbekende module";
             }
         }
     }

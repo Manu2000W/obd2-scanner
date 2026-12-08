@@ -45,6 +45,11 @@ namespace OBD2Scanner
         private TabPage pageOverview, pageDtc, pageModules, pageOlder, pageToyota, pageBmw, pageLive, pageAdvanced, pageLog, pageHelp;
 
         private ListView lvModules;
+        private ComboBox cbProfile;
+        private CheckBox chkQuickScan;
+        private Label lblProfile;
+        private List<VehicleProfile> profiles = new List<VehicleProfile>();
+        private VehicleProfile CurrentProfile => cbProfile?.SelectedItem as VehicleProfile;
         private Button btnModStop;
         private ProgressBar pbModules;
         private Label lblModProgress;
@@ -304,7 +309,23 @@ namespace OBD2Scanner
             btnModStop.Enabled = false;
             pbModules = new ProgressBar { Width = S(200), Height = S(20), Margin = new Padding(S(10), S(8), 0, 0) };
             lblModProgress = new Label { AutoSize = true, Margin = new Padding(S(6), S(10), 0, 0), ForeColor = Color.DimGray };
-            var bar = Bar(btnScan, btnRead, btnClear, btnModStop, pbModules, lblModProgress);
+            var btnInfo = Btn("Module-info…", b => RunAsync("Module-info lezen", ReadModuleInfoAsync, b));
+            var bar = Bar(btnScan, btnRead, btnClear, btnInfo, btnModStop, pbModules, lblModProgress);
+
+            cbProfile = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = S(290), Margin = new Padding(S(3), S(6), 0, 0) };
+            cbProfile.SelectedIndexChanged += (s, e) =>
+            {
+                if (CurrentProfile == null) return;
+                lblProfile.Text = CurrentProfile.Description + (CurrentProfile.SourceFile != null ? "   (bestand: " + Path.GetFileName(CurrentProfile.SourceFile) + ")" : "");
+                if (modules.Count > 0 && modules[0].Extended != CurrentProfile.IsBmw) { modules = new List<EcuModule>(); ShowModules(); }
+            };
+            chkQuickScan = new CheckBox { Text = "Snel: alleen bekende adressen", AutoSize = true, Margin = new Padding(S(12), S(9), 0, 0) };
+            var btnProfFolder = Btn("Profielenmap…", b => { OpenProfileFolder(); return Task.CompletedTask; }, needsConn: false);
+            var btnProfReload = Btn("Herladen", b => { LoadProfiles(); return Task.CompletedTask; }, needsConn: false);
+            lblProfile = new Label { AutoSize = true, MaximumSize = new Size(S(1100), 0), ForeColor = Color.DimGray, Margin = new Padding(S(8), S(4), 0, S(4)) };
+            var profBar = Bar(Lbl("Profiel:"), cbProfile, chkQuickScan, btnProfFolder, btnProfReload);
+            var profInfo = Bar(lblProfile);
+            LoadProfiles();
 
             lvModules = MakeList(("Module", 250), ("Code", 110), ("Status", 170), ("Omschrijving", 620));
             lvModules.Font = new Font("Segoe UI", 10F);
@@ -317,15 +338,66 @@ namespace OBD2Scanner
                        "Werkt alleen bij auto's met CAN-diagnose (meestal vanaf ±2008). Zoeken duurt ±1 minuut. Modulenamen zijn een indicatie: " +
                        "adressen verschillen per merk. Oudere auto's (Toyota/Lexus, BMW met ronde stekker): zie het tabblad 'Oudere auto's'."
             };
-            Stack(page, lvModules, bar);
+            Stack(page, lvModules, profBar, profInfo, bar);
             page.Controls.Add(note);
             ShowModules();
             return page;
         }
 
+        private void LoadProfiles()
+        {
+            string prev = CurrentProfile?.Name;
+            profiles = VehicleProfile.LoadAll(w => Log(w));
+            cbProfile.Items.Clear();
+            foreach (var p in profiles) cbProfile.Items.Add(p);
+            int i = profiles.FindIndex(p => p.Name == prev);
+            cbProfile.SelectedIndex = i >= 0 ? i : 0;
+        }
+
+        private void OpenProfileFolder()
+        {
+            try
+            {
+                string dir = VehicleProfile.EnsureFolder();
+                Process.Start("explorer.exe", "\"" + dir + "\"");
+                MessageBox.Show(this,
+                    "In deze map staan de profielen als JSON-bestanden. Je kunt ze met Kladblok aanpassen of een kopie maken voor een ander merk:\n\n" +
+                    "• \"modules\": adres → naam\n• \"foutcodes\": code → omschrijving (bv. \"480A14\": \"...\")\n" +
+                    "• \"dids\": gegevens die 'Module-info' leest\n• \"vinBegin\": begin van het chassisnummer voor automatische keuze\n\n" +
+                    "Klik daarna op 'Herladen'.\n\nMap: " + dir, "Profielen", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            catch (Exception ex) { MessageBox.Show(this, "Kan de profielenmap niet openen: " + ex.Message, "Profielen"); }
+        }
+
+        /// <summary>Kiest automatisch een profiel op basis van het chassisnummer.</summary>
+        private void SelectProfileForVin(string vin)
+        {
+            var p = VehicleProfile.ForVin(profiles, vin);
+            if (p == null || p == CurrentProfile) return;
+            cbProfile.SelectedItem = p;
+            Log($"Profiel automatisch gekozen op basis van VIN: {p.Name}");
+        }
+
+        private async Task ReadModuleInfoAsync()
+        {
+            if (!(lvModules.SelectedItems.Count > 0 && lvModules.SelectedItems[0].Tag is EcuModule m))
+            {
+                MessageBox.Show(this, "Klik eerst in de lijst op een regel van een module.", "Module-info", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            List<(string Name, string Value)> items = null;
+            await RunModuleJobAsync(async (scanner, ct) => items = await scanner.ReadInfoAsync(m));
+            if (items == null) return;
+            string text = items.Count == 0
+                ? "De module gaf geen identificatiegegevens terug."
+                : string.Join("\r\n", items.Select(x => $"{x.Name}:  {x.Value}"));
+            Log($"Module-info {m.Label}: " + text.Replace("\r\n", " | "));
+            MessageBox.Show(this, $"{m.Label}  [{m.Method ?? "?"}]\n\n{text}", "Module-info", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+
         private bool CheckModulesSupported()
         {
-            if (new ModuleScanner(elm).Supported) return true;
+            if (new ModuleScanner(elm, CurrentProfile).Supported) return true;
             MessageBox.Show(this,
                 "Deze functie werkt alleen bij auto's met CAN-diagnose (11 bit).\n\n" +
                 $"Jouw auto gebruikt: {elm.ProtocolName}.\n\n" +
@@ -347,7 +419,7 @@ namespace OBD2Scanner
             await StopLiveAsync();
             modCts = new CancellationTokenSource();
             btnModStop.Enabled = true;
-            try { await job(new ModuleScanner(elm), modCts.Token); }
+            try { await job(new ModuleScanner(elm, CurrentProfile), modCts.Token); }
             catch (OperationCanceledException) { lblModProgress.Text = "Gestopt."; }
             finally
             {
@@ -359,9 +431,9 @@ namespace OBD2Scanner
 
         private Task ScanModulesAsync() => RunModuleJobAsync(async (scanner, ct) =>
         {
-            modules = await scanner.ScanAsync(ModProgress(), ct);
+            modules = await scanner.ScanAsync(chkQuickScan.Checked, ModProgress(), ct);
             ShowModules();
-            Log($"Modules gevonden: {modules.Count}" + (modules.Count > 0 ? " → " + string.Join(", ", modules.Select(m => m.RequestId.ToString("X3"))) : ""));
+            Log($"Modules gevonden ({CurrentProfile.Name}): {modules.Count}" + (modules.Count > 0 ? " → " + string.Join(", ", modules.Select(m => m.AddressText)) : ""));
             if (modules.Count > 0) await scanner.ReadDtcsAsync(modules, ModProgress(), ct);
             LogModuleSummary();
         });
@@ -426,7 +498,7 @@ namespace OBD2Scanner
             foreach (var m in modules)
             {
                 string method = m.Method == null ? "" : $"   [{m.Method}]";
-                var g = new ListViewGroup($"{m.RequestId:X3} → {m.ResponseId:X3}   {m.Name}{method}   –   {(m.Read ? m.Dtcs.Count + " foutcode(s)" : "niet gelezen")}");
+                var g = new ListViewGroup($"{m.Route}   {m.Name}{method}   –   {(m.Read ? m.Dtcs.Count + " foutcode(s)" : "niet gelezen")}");
                 lvModules.Groups.Add(g);
                 if (!m.Read || m.Error != null || m.Dtcs.Count == 0)
                 {
@@ -1057,7 +1129,9 @@ namespace OBD2Scanner
                 ? $"{supported.Count(p => p % 0x20 != 0)} (mode 01)"
                 : "onbekend";
 
-            info["VIN (chassisnummer)"].Text = await obd.ReadVinAsync() ?? "(niet beschikbaar)";
+            string vin = await obd.ReadVinAsync();
+            info["VIN (chassisnummer)"].Text = vin ?? "(niet beschikbaar)";
+            if (!elm.IsDemo) SelectProfileForVin(vin);
             info["Regelmodule"].Text = await obd.ReadEcuNameAsync() ?? "(niet beschikbaar)";
             info["Kalibratie-ID"].Text = await obd.ReadCalibrationIdAsync() ?? "(niet beschikbaar)";
 
@@ -1596,6 +1670,8 @@ namespace OBD2Scanner
         }
     }
 }
+
+
 
 
 

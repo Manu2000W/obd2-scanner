@@ -173,6 +173,44 @@ namespace OBD2Scanner
             new List<(string, byte, byte)> { ("B0001", 0x1A, 0x09), ("B1650", 0x00, 0x08) };    // UDS 19 02
         private readonly List<string> meterCodes = new List<string> { "U0100" };               // KWP 18
 
+        // ---- BMW/Mini via gateway 6F1 + extended addressing ----
+        private int? cea;
+        private bool bmwFrame;
+        private readonly List<(byte A, byte B, byte C, byte St)> dmeCodes = new List<(byte, byte, byte, byte)> { (0x48, 0x0A, 0x14, 0x08) };
+        private readonly List<(byte A, byte B, byte St)> dscCodes = new List<(byte, byte, byte)> { (0x5E, 0x20, 0x24), (0x5E, 0x34, 0x60) };
+
+        private string HandleBmw(string c)
+        {
+            int a = cea ?? -1;
+            if (a != 0x12 && a != 0x29 && a != 0x01) return "NO DATA";
+            respId = 0x600 + a;
+            bmwFrame = true;
+            try
+            {
+                if (c == "3E00") return Frame(new byte[] { 0x7E, 0x00 });
+                bool uds = a != 0x29;
+                if (uds && c.StartsWith("1902"))
+                {
+                    var msg = new List<byte> { 0x59, 0x02, 0xFF };
+                    if (a == 0x12) foreach (var d in dmeCodes) msg.AddRange(new[] { d.A, d.B, d.C, d.St });
+                    return Frame(msg.ToArray());
+                }
+                if (uds && c == "14FFFFFF") { if (a == 0x12) dmeCodes.Clear(); return Frame(new byte[] { 0x54 }); }
+                if (uds && c == "22F190") { var m = new List<byte> { 0x62, 0xF1, 0x90 }; m.AddRange(Encoding.ASCII.GetBytes("WMWZG32040TZ12345")); return Frame(m.ToArray()); }
+                if (uds && c == "22F197") { var m = new List<byte> { 0x62, 0xF1, 0x97 }; m.AddRange(Encoding.ASCII.GetBytes(a == 0x12 ? "MEVD17.2" : "ACSM")); return Frame(m.ToArray()); }
+                if (!uds && c == "1802FFFF")
+                {
+                    var msg = new List<byte> { 0x58, (byte)dscCodes.Count };
+                    foreach (var d in dscCodes) msg.AddRange(new[] { d.A, d.B, d.St });
+                    return Frame(msg.ToArray());
+                }
+                if (!uds && c == "14FFFF") { dscCodes.Clear(); return Frame(new byte[] { 0x54, 0xFF, 0xFF }); }
+                if (!uds && c == "1A80") { var m = new List<byte> { 0x5A, 0x80 }; m.AddRange(Encoding.ASCII.GetBytes("6776543DSC MK60")); return Frame(m.ToArray()); }
+                return Frame(new byte[] { 0x7F, Convert.ToByte(c.Substring(0, 2), 16), 0x11 });
+            }
+            finally { bmwFrame = false; }
+        }
+
         private string HandleModule(string c)
         {
             respId = header + 8;
@@ -215,10 +253,11 @@ namespace OBD2Scanner
         private string HandleAt(string c)
         {
             if (c.StartsWith("ATSH")) { try { header = Convert.ToInt32(c.Substring(4), 16); } catch { return "?"; } return "OK"; }
+            if (c.StartsWith("ATCEA")) { cea = c.Length > 5 ? Convert.ToInt32(c.Substring(5), 16) : (int?)null; return "OK"; }
             switch (c)
             {
-                case "ATD": echo = true; headers = false; header = 0x7DF; return "OK";
-                case "ATZ": echo = true; headers = false; spaces = true; header = 0x7DF; return "\rELM327 v1.5 (demo)";
+                case "ATD": echo = true; headers = false; header = 0x7DF; cea = null; return "OK";
+                case "ATZ": echo = true; headers = false; spaces = true; header = 0x7DF; cea = null; return "\rELM327 v1.5 (demo)";
                 case "ATI": return "ELM327 v1.5 (demo)";
                 case "AT@1": return "OBDII to RS232 Interpreter (demo)";
                 case "ATE0": echo = false; return "OK";
@@ -242,6 +281,7 @@ namespace OBD2Scanner
             byte mode;
             try { mode = Convert.ToByte(c.Substring(0, 2), 16); } catch { return "?"; }
             respId = 0x7E8;
+            if (header == 0x6F1 && cea.HasValue) return HandleBmw(c);
             if (header != 0x7DF)
             {
                 string m = HandleModule(c);
@@ -319,6 +359,15 @@ namespace OBD2Scanner
         /// <summary>Formatteert een antwoord zoals een ELM327 op CAN doet (incl. multi-frame).</summary>
         private string Frame(byte[] payload)
         {
+            if (bmwFrame)
+            {
+                // Simuleer een adapter die het extended adres (F1) van het antwoord níet weghaalt.
+                if (headers && payload.Length <= 6)
+                    return respId.ToString("X3") + " F1 " + payload.Length.ToString("X2") + " " + Hex(payload);
+                var withAddr = new List<byte> { 0xF1 }; withAddr.AddRange(payload);
+                bmwFrame = false;
+                try { return Frame(withAddr.ToArray()); } finally { bmwFrame = true; }
+            }
             if (payload.Length <= 7)
                 return (headers ? respId.ToString("X3") + " " + payload.Length.ToString("X2") + (spaces ? " " : "") : "") + Hex(payload);
 

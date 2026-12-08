@@ -90,6 +90,14 @@ namespace OBD2Scanner
 
         public byte[] FirstPayload(params byte[] prefix) => Payloads(prefix).FirstOrDefault();
 
+        /// <summary>Kopie waarin berichten die met <paramref name="b"/> beginnen die eerste byte kwijt zijn (BMW extended adres).</summary>
+        public ObdResponse WithoutLeadingByte(byte b)
+        {
+            var r = new ObdResponse { Raw = Raw, Error = Error };
+            foreach (var m in Messages) r.Messages.Add(m.Length > 1 && m[0] == b ? m.Skip(1).ToArray() : m);
+            return r;
+        }
+
         /// <summary>Negatief antwoord (7F mode NRC) aanwezig?</summary>
         public byte? NegativeCode => Messages.Where(m => m.Length >= 3 && m[0] == 0x7F).Select(m => (byte?)m[2]).FirstOrDefault();
 

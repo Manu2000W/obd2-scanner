@@ -28,6 +28,11 @@ $tabs.SelectedTab = (F 'pageModules'); Pump 300
 Wait (M 'ScanModulesAsync') 120000; Pump 300
 "Module-rijen: " + (F 'lvModules').Items.Count + "  " + (F 'lblModProgress').Text
 Shot "6-alle-modules.png"
+$cbp = F 'cbProfile'; $cbp.SelectedIndex = 2; (F 'chkQuickScan').Checked = $true; Pump 200
+Wait (M 'ScanModulesAsync') 120000; Pump 300
+"BMW-rijen: " + (F 'lvModules').Items.Count + "  " + (F 'lblModProgress').Text
+Shot "6b-alle-modules-bmw.png"
+$cbp.SelectedIndex = 0; (F 'chkQuickScan').Checked = $false
 $tabs.SelectedTab = (F 'pageOlder'); Pump 300
 $toy = F 'pageToyota'; $toy.Parent.SelectedTab = $toy; Pump 300
 (F 'numBlink').Value = 32; M 'LookupBlink'; Pump 300
