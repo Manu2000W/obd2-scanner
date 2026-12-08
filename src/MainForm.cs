@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -42,7 +42,19 @@ namespace OBD2Scanner
         private CheckBox chkDemo;
         private ToolStripStatusLabel stState, stAdapter, stProtocol, stVoltage;
         private TabControl tabs;
-        private TabPage pageOverview, pageDtc, pageLive, pageAdvanced, pageLog, pageHelp;
+        private TabPage pageOverview, pageDtc, pageModules, pageToyota, pageLive, pageAdvanced, pageLog, pageHelp;
+
+        private ListView lvModules;
+        private Button btnModStop;
+        private ProgressBar pbModules;
+        private Label lblModProgress;
+        private List<EcuModule> modules = new List<EcuModule>();
+        private CancellationTokenSource modCts;
+
+        private ComboBox cbBlinkSystem;
+        private NumericUpDown numBlink;
+        private Label lblBlinkResult;
+        private ListView lvBlink;
 
         private Label lblMil;
         private readonly Dictionary<string, Label> info = new Dictionary<string, Label>();
@@ -151,6 +163,8 @@ namespace OBD2Scanner
             tabs = new TabControl { Dock = DockStyle.Fill, Padding = new Point(S(14), S(5)) };
             tabs.TabPages.Add(pageOverview = BuildOverviewPage());
             tabs.TabPages.Add(pageDtc = BuildDtcPage());
+            tabs.TabPages.Add(pageModules = BuildModulesPage());
+            tabs.TabPages.Add(pageToyota = BuildToyotaPage());
             tabs.TabPages.Add(pageLive = BuildLivePage());
             tabs.TabPages.Add(pageAdvanced = BuildAdvancedPage());
             tabs.TabPages.Add(pageLog = BuildLogPage());
@@ -275,6 +289,328 @@ namespace OBD2Scanner
             Stack(page, split, bar);
             page.Controls.Add(lblDtcInfo);
             return page;
+        }
+
+        // ---------------- Alle modules ----------------
+        private TabPage BuildModulesPage()
+        {
+            var page = new TabPage("Alle modules") { Padding = new Padding(S(6)) };
+            var btnScan = Btn("Modules zoeken + lezen", b => RunAsync("Modules zoeken", ScanModulesAsync, b));
+            btnScan.Font = new Font(Font, FontStyle.Bold);
+            var btnRead = Btn("Foutcodes opnieuw lezen", b => RunAsync("Foutcodes van modules lezen", ReadModulesAsync, b));
+            var btnClear = Btn("Wissen: geselecteerde module…", b => RunAsync("Module wissen", ClearModuleAsync, b));
+            btnClear.ForeColor = Color.Firebrick;
+            btnModStop = Btn("Stop", b => { modCts?.Cancel(); return Task.CompletedTask; }, needsConn: false);
+            btnModStop.Enabled = false;
+            pbModules = new ProgressBar { Width = S(200), Height = S(20), Margin = new Padding(S(10), S(8), 0, 0) };
+            lblModProgress = new Label { AutoSize = true, Margin = new Padding(S(6), S(10), 0, 0), ForeColor = Color.DimGray };
+            var bar = Bar(btnScan, btnRead, btnClear, btnModStop, pbModules, lblModProgress);
+
+            lvModules = MakeList(("Module", 250), ("Code", 110), ("Status", 170), ("Omschrijving", 620));
+            lvModules.Font = new Font("Segoe UI", 10F);
+            lvModules.ShowGroups = true;
+
+            var note = new Label
+            {
+                Dock = DockStyle.Bottom, Height = S(58), ForeColor = Color.DimGray,
+                Text = "Zoekt alle regelmodules (motor, automaat, ABS, airbag, instrumentenpaneel, …) en leest hun foutcodes via UDS, KWP2000 of OBD. " +
+                       "Werkt alleen bij auto's met CAN-diagnose (meestal vanaf ±2008). Zoeken duurt ±1 minuut. Modulenamen zijn een indicatie: " +
+                       "adressen verschillen per merk. Oudere Toyota/Lexus: zie het tabblad 'Lexus/Toyota'."
+            };
+            Stack(page, lvModules, bar);
+            page.Controls.Add(note);
+            ShowModules();
+            return page;
+        }
+
+        private bool CheckModulesSupported()
+        {
+            if (new ModuleScanner(elm).Supported) return true;
+            MessageBox.Show(this,
+                "Deze functie werkt alleen bij auto's met CAN-diagnose (11 bit).\n\n" +
+                $"Jouw auto gebruikt: {elm.ProtocolName}.\n\n" +
+                "Bij oudere auto's (zoals Toyota/Lexus van vóór ±2005) lees je ABS en airbag uit met knippercodes: " +
+                "zie het tabblad 'Lexus/Toyota'.", "Alle modules", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return false;
+        }
+
+        private Progress<(int Done, int Total, string Text)> ModProgress() => new Progress<(int Done, int Total, string Text)>(p =>
+        {
+            pbModules.Maximum = Math.Max(1, p.Total);
+            pbModules.Value = Math.Min(pbModules.Maximum, p.Done);
+            lblModProgress.Text = p.Text;
+        });
+
+        private async Task RunModuleJobAsync(Func<ModuleScanner, CancellationToken, Task> job)
+        {
+            if (!CheckModulesSupported()) return;
+            await StopLiveAsync();
+            modCts = new CancellationTokenSource();
+            btnModStop.Enabled = true;
+            try { await job(new ModuleScanner(elm), modCts.Token); }
+            catch (OperationCanceledException) { lblModProgress.Text = "Gestopt."; }
+            finally
+            {
+                modCts = null;
+                btnModStop.Enabled = false;
+                ShowModules();
+            }
+        }
+
+        private Task ScanModulesAsync() => RunModuleJobAsync(async (scanner, ct) =>
+        {
+            modules = await scanner.ScanAsync(ModProgress(), ct);
+            ShowModules();
+            Log($"Modules gevonden: {modules.Count}" + (modules.Count > 0 ? " → " + string.Join(", ", modules.Select(m => m.RequestId.ToString("X3"))) : ""));
+            if (modules.Count > 0) await scanner.ReadDtcsAsync(modules, ModProgress(), ct);
+            LogModuleSummary();
+        });
+
+        private Task ReadModulesAsync()
+        {
+            if (modules.Count == 0) return ScanModulesAsync();
+            return RunModuleJobAsync(async (scanner, ct) =>
+            {
+                await scanner.ReadDtcsAsync(modules, ModProgress(), ct);
+                LogModuleSummary();
+            });
+        }
+
+        private void LogModuleSummary()
+        {
+            int n = modules.Sum(m => m.Dtcs.Count);
+            lblModProgress.Text = $"{modules.Count} module(s), {n} foutcode(s)";
+            foreach (var m in modules.Where(m => m.Dtcs.Count > 0))
+                Log($"{m.Label}: " + string.Join(", ", m.Dtcs.Select(d => d.Code)));
+        }
+
+        private async Task ClearModuleAsync()
+        {
+            if (!(lvModules.SelectedItems.Count > 0 && lvModules.SelectedItems[0].Tag is EcuModule m))
+            {
+                MessageBox.Show(this, "Klik eerst in de lijst op een regel van de module die je wilt wissen.", "Module wissen", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            bool airbag = m.Name.Contains("Airbag");
+            var answer = MessageBox.Show(this,
+                $"Foutcodes wissen in module {m.Label}?\n\n" +
+                (airbag ? "LET OP – airbagsysteem: wis alleen als de oorzaak is verholpen. Gaat het airbaglampje daarna niet uit, " +
+                          "dan werkt de airbag mogelijk niet. Laat het dan nakijken.\n\n" : "") +
+                "Zet het contact AAN, maar laat de motor UIT staan. Is de oorzaak niet opgelost, dan komt de code terug.",
+                "Module wissen", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+            if (answer != DialogResult.Yes) return;
+
+            await RunModuleJobAsync(async (scanner, ct) =>
+            {
+                var (ok, msg) = await scanner.ClearDtcsAsync(m);
+                Log($"Wissen {m.Label}: {msg}");
+                await scanner.ReadDtcsAsync(new[] { m }, ModProgress(), ct);
+                ShowModules();
+                MessageBox.Show(this, ok ? $"Module {m.Label}: foutcodes gewist." + (m.Dtcs.Count > 0 ? $"\n\nEr staan nog/weer {m.Dtcs.Count} code(s): de storing is waarschijnlijk nog aanwezig." : "")
+                                         : $"Module {m.Label}: {msg}",
+                    "Module wissen", MessageBoxButtons.OK, ok ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+            });
+        }
+
+        private void ShowModules()
+        {
+            lvModules.BeginUpdate();
+            lvModules.Items.Clear();
+            lvModules.Groups.Clear();
+            if (modules.Count == 0)
+            {
+                var it = new ListViewItem("—") { ForeColor = Color.DimGray };
+                it.SubItems.Add(""); it.SubItems.Add(""); it.SubItems.Add("Nog geen modules gezocht. Klik op 'Modules zoeken + lezen'.");
+                lvModules.Items.Add(it);
+            }
+            foreach (var m in modules)
+            {
+                string method = m.Method == null ? "" : $"   [{m.Method}]";
+                var g = new ListViewGroup($"{m.RequestId:X3} → {m.ResponseId:X3}   {m.Name}{method}   –   {(m.Read ? m.Dtcs.Count + " foutcode(s)" : "niet gelezen")}");
+                lvModules.Groups.Add(g);
+                if (!m.Read || m.Error != null || m.Dtcs.Count == 0)
+                {
+                    var it = new ListViewItem(m.Label, g) { Tag = m };
+                    it.SubItems.Add("—");
+                    it.SubItems.Add("");
+                    it.SubItems.Add(!m.Read ? "Nog niet gelezen" : m.Error ?? "Geen foutcodes");
+                    it.ForeColor = !m.Read ? Color.DimGray : m.Error != null ? Color.DarkOrange : Color.DarkGreen;
+                    lvModules.Items.Add(it);
+                    continue;
+                }
+                foreach (var d in m.Dtcs)
+                {
+                    var it = new ListViewItem(m.Label, g) { Tag = m };
+                    it.SubItems.Add(d.Code);
+                    it.SubItems.Add(d.Status);
+                    it.SubItems.Add(d.Description);
+                    it.ForeColor = d.Status.Contains("bevestigd") || d.Status == "opgeslagen" ? Color.Firebrick : Color.DarkOrange;
+                    lvModules.Items.Add(it);
+                }
+            }
+            lvModules.EndUpdate();
+        }
+
+        // ---------------- Lexus / Toyota ----------------
+        private TabPage BuildToyotaPage()
+        {
+            var page = new TabPage("Lexus/Toyota") { Padding = new Padding(S(6)) };
+
+            var txt = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BackColor = Color.White, Font = new Font("Segoe UI", 10F), TabStop = false };
+            txt.GotFocus += (s, e) => BeginInvoke(new Action(() => txt.Select(0, 0)));
+            page.Enter += (s, e) => txt.Select(0, 0);
+            txt.Text = string.Join("\r\n", new[]
+            {
+                "ABS, VSC EN AIRBAG UITLEZEN BIJ TOYOTA/LEXUS (±1998–2005) – ZONDER SCANNER",
+                "Bij deze auto's praten ABS en airbag niet via de gewone OBD-2-taal. Je leest ze uit met knippercodes:",
+                "je verbindt twee pinnen in de OBD-stekker en het waarschuwingslampje knippert de code.",
+                "Nodig: een stukje draad of een paperclip. Haal eerst de OBD-adapter uit de stekker.",
+                "",
+                "ABS / VSC UITLEZEN",
+                "1. Contact UIT.",
+                "2. Verbind pin 13 (TC) met pin 4 (CG) – zie de tekening rechts.",
+                "3. Contact AAN (motor niet starten).",
+                "4. Na een paar seconden knippert het ABS-lampje (bij VSC mogelijk ook het VSC-/sliplampje).",
+                "   • Geen storing: snel en gelijkmatig knipperen (±2× per seconde), steeds door.",
+                "   • Storing: eerst de tientallen, korte pauze (±1,5 s), dan de eenheden.",
+                "     Voorbeeld: 3× knipperen – pauze – 2× knipperen = code 32.",
+                "     Tussen codes zit een langere pauze (±4 s). De reeks herhaalt zich.",
+                "5. Vul de code rechts in en klik op Opzoeken.",
+                "",
+                "ABS-CODES WISSEN",
+                "1. Laat de draad TC–CG zitten en zet het contact AAN.",
+                "2. Trap het rempedaal minstens 8× in binnen 5 seconden.",
+                "3. Het lampje toont nu het 'geen storing'-patroon. Contact UIT en draad verwijderen.",
+                "4. Contact AAN: het ABS-lampje moet na een paar seconden uit gaan. Komt de code terug, dan is de storing er nog.",
+                "",
+                "AIRBAG (SRS) UITLEZEN",
+                "1. Contact AAN en wacht ±20 seconden.",
+                "2. Verbind pin 13 (TC) met pin 4 (CG).",
+                "3. Het airbaglampje knippert de code(s), op dezelfde manier als bij ABS.",
+                "Airbagcodes wissen kan niet met alleen een draadje: na herstel gaat de code soms vanzelf weg,",
+                "anders is Techstream of een garage nodig.",
+                "VEILIGHEID: accu los en minstens 90 seconden wachten voordat je aan airbag- of stuurstekkers komt.",
+                "Meet nooit met een multimeter of testlampje aan een airbag of gordelspanner.",
+                "",
+                "VERWIJDER NA AFLOOP ALTIJD DE DRAAD TUSSEN TC EN CG.",
+                "",
+                "MOTORSTORINGSLAMPJE (CHECK ENGINE)",
+                "Lees en wis je gewoon met deze app (tabblad Foutcodes): dat gaat wél via OBD-2.",
+                "",
+                "ONDERHOUDSLAMPJE ('MAINT REQD') RESETTEN",
+                "1. Contact AAN, zet het display op de totale kilometerstand (ODO, niet TRIP).",
+                "2. Contact UIT.",
+                "3. Houd de knop van de dagteller ingedrukt en zet het contact AAN.",
+                "4. Blijf drukken tot het lampje uit is / de teller op nul springt.",
+                "Werkt dit niet, kijk dan in het instructieboekje: de procedure verschilt soms per bouwjaar.",
+                "",
+                "LET OP: deze procedures en codes zijn gebaseerd op algemene Toyota/Lexus-gegevens uit die periode en",
+                "zijn indicatief. Controleer bij twijfel het werkplaatshandboek van jouw model.",
+                "Eigen codes toevoegen of verbeteren: maak naast de .exe een bestand 'toyota_knippercodes.csv' met",
+                "regels als   ABS;32;omschrijving   of   SRS;14;omschrijving"
+            });
+
+            var right = new Panel { Dock = DockStyle.Right, Width = S(460), Padding = new Padding(S(8), 0, 0, 0) };
+            var pin = new Panel { Dock = DockStyle.Top, Height = S(230), BackColor = Color.White, BorderStyle = BorderStyle.FixedSingle };
+            pin.Paint += (s, e) => DrawDlc(e.Graphics, pin.ClientRectangle);
+            pin.Resize += (s, e) => pin.Invalidate();
+
+            var grp = new GroupBox { Text = "Knippercode opzoeken", Dock = DockStyle.Fill, Padding = new Padding(S(8)) };
+            cbBlinkSystem = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = S(140) };
+            cbBlinkSystem.Items.AddRange(ToyotaBlinkCodes.Systems);
+            cbBlinkSystem.SelectedIndex = 0;
+            cbBlinkSystem.SelectedIndexChanged += (s, e) => { FillBlinkList(); LookupBlink(); };
+            numBlink = new NumericUpDown { Minimum = 11, Maximum = 99, Value = 11, Width = S(60), Margin = new Padding(S(3), S(7), 0, 0) };
+            numBlink.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; LookupBlink(); } };
+            var btnLookup = Btn("Opzoeken", b => { LookupBlink(); return Task.CompletedTask; }, needsConn: false);
+            var lookBar = Bar(cbBlinkSystem, Lbl("Code:"), numBlink, btnLookup);
+            lblBlinkResult = new Label { Dock = DockStyle.Top, Height = S(60), Font = new Font("Segoe UI", 10.5F, FontStyle.Bold), Padding = new Padding(S(4)) };
+            lvBlink = MakeList(("Code", 55), ("Betekenis (indicatief)", 340));
+            lvBlink.SelectedIndexChanged += (s, e) =>
+            {
+                if (lvBlink.SelectedItems.Count > 0 && int.TryParse(lvBlink.SelectedItems[0].Text, out int c)) { numBlink.Value = c; LookupBlink(); }
+            };
+            Stack(grp, lvBlink, lookBar, lblBlinkResult);
+            right.Controls.Add(grp);
+            right.Controls.Add(pin);
+
+            page.Controls.Add(txt);
+            page.Controls.Add(right);
+            FillBlinkList();
+            return page;
+        }
+
+        private void FillBlinkList()
+        {
+            lvBlink.BeginUpdate();
+            lvBlink.Items.Clear();
+            foreach (var (code, text) in ToyotaBlinkCodes.All(cbBlinkSystem.Text))
+            {
+                var it = new ListViewItem(code.ToString());
+                it.SubItems.Add(text);
+                lvBlink.Items.Add(it);
+            }
+            lvBlink.EndUpdate();
+        }
+
+        private void LookupBlink()
+        {
+            int code = (int)numBlink.Value;
+            string t = ToyotaBlinkCodes.Lookup(cbBlinkSystem.Text, code);
+            lblBlinkResult.ForeColor = t == null ? Color.DarkOrange : Color.Firebrick;
+            lblBlinkResult.Text = t == null
+                ? $"Code {code}: niet in de lijst. Controleer het werkplaatshandboek van jouw model."
+                : $"Code {code}: {t}";
+        }
+
+        /// <summary>Tekent de 16-polige OBD-stekker (DLC3) met TC en CG gemarkeerd.</summary>
+        private void DrawDlc(Graphics g, Rectangle area)
+        {
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            g.Clear(Color.White);
+            using (var title = new Font("Segoe UI", 9.5F, FontStyle.Bold))
+                g.DrawString("OBD-stekker in de auto (DLC3), vooraanzicht", title, Brushes.Black, S(8), S(6));
+
+            float w = Math.Min(area.Width - S(40), S(400)), h = S(100);
+            float x0 = (area.Width - w) / 2f, y0 = S(34);
+            float inset = w * 0.08f;
+            var shape = new[] { new PointF(x0, y0), new PointF(x0 + w, y0), new PointF(x0 + w - inset, y0 + h), new PointF(x0 + inset, y0 + h) };
+            using (var fill = new SolidBrush(Color.FromArgb(60, 60, 66))) g.FillPolygon(fill, shape);
+
+            float pinW = S(22), pinH = S(30);
+            using (var f = new Font("Segoe UI", 8F, FontStyle.Bold))
+            using (var fmt = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+            {
+                for (int row = 0; row < 2; row++)
+                {
+                    float rowW = w - 2 * inset - S(10) - (row == 1 ? inset * 0.4f : 0);
+                    float startX = x0 + (w - rowW) / 2f;
+                    float y = y0 + S(10) + row * (pinH + S(12));
+                    for (int i = 0; i < 8; i++)
+                    {
+                        int n = row * 8 + i + 1;
+                        float cx = startX + rowW * (i + 0.5f) / 8f;
+                        var r = new RectangleF(cx - pinW / 2, y, pinW, pinH);
+                        Color c = n == 4 ? Color.FromArgb(40, 170, 70) : n == 13 ? Color.FromArgb(245, 140, 20) : Color.FromArgb(200, 200, 205);
+                        using (var b = new SolidBrush(c)) g.FillRectangle(b, r);
+                        g.DrawString(n.ToString(), f, n == 4 || n == 13 ? Brushes.White : Brushes.Black, r, fmt);
+                    }
+                }
+            }
+
+            float ly = y0 + h + S(12);
+            using (var f = new Font("Segoe UI", 9F))
+            using (var green = new SolidBrush(Color.FromArgb(40, 170, 70)))
+            using (var orange = new SolidBrush(Color.FromArgb(245, 140, 20)))
+            {
+                g.FillRectangle(orange, S(14), ly + S(3), S(12), S(12));
+                g.DrawString("Pin 13 = TC (diagnose)", f, Brushes.Black, S(30), ly);
+                g.FillRectangle(green, S(200), ly + S(3), S(12), S(12));
+                g.DrawString("Pin 4 = CG (massa)", f, Brushes.Black, S(216), ly);
+                g.DrawString("Verbind 13 met 4 met een draadje. Pin 16 = +12 V: daar NIET aankomen.", f, Brushes.DimGray, S(14), ly + S(22));
+                g.DrawString("Brede rij boven: pin 1–8, onder: 9–16. De nummers staan vaak", f, Brushes.DimGray, S(14), ly + S(42));
+                g.DrawString("klein op de stekker gedrukt: controleer die even.", f, Brushes.DimGray, S(14), ly + S(60));
+            }
         }
 
         // ---------------- Live data ----------------
@@ -451,6 +787,10 @@ namespace OBD2Scanner
                 "• Codes die met P1, P3, B, C of U(1/2) beginnen zijn vaak merkspecifiek.",
                 "• Eigen omschrijvingen toevoegen: maak naast de .exe een bestand 'foutcodes.csv' met regels als",
                 "      P1234;Mijn omschrijving",
+                "",
+                "ALLE MODULES",
+                "• Zoekt alle regelmodules (ABS, airbag, automaat, …) en leest/wist hun foutcodes.",
+                "• Alleen voor auto's met CAN-diagnose (meestal vanaf ±2008). Oudere Toyota/Lexus: tabblad 'Lexus/Toyota'.",
                 "",
                 "LIVE DATA",
                 "• Vink parameters aan en klik Start. Hoe minder parameters, hoe sneller ze verversen.",
@@ -1161,3 +1501,4 @@ namespace OBD2Scanner
         }
     }
 }
+

@@ -165,11 +165,60 @@ namespace OBD2Scanner
             return (echo ? command + "\r" : "") + resp + "\r\r";
         }
 
+        // ---- Extra regelmodules (bereikbaar met ATSH <adres>) ----
+        private int header = 0x7DF;
+        private int respId = 0x7E8;
+        private readonly List<string> absCodes = new List<string> { "C1241" };                 // Toyota-stijl: mode 03 fysiek
+        private readonly List<(string Code, byte Ftb, byte Status)> srsCodes =
+            new List<(string, byte, byte)> { ("B0001", 0x1A, 0x09), ("B1650", 0x00, 0x08) };    // UDS 19 02
+        private readonly List<string> meterCodes = new List<string> { "U0100" };               // KWP 18
+
+        private string HandleModule(string c)
+        {
+            respId = header + 8;
+            if (header != 0x7E0 && header != 0x7B0 && header != 0x780 && header != 0x7C0) return "NO DATA";
+            if (c == "3E00") return Frame(new byte[] { 0x7E, 0x00 });
+            switch (header)
+            {
+                case 0x7E0:
+                    if (c.StartsWith("19") || c.StartsWith("18")) return Frame(new byte[] { 0x7F, Convert.ToByte(c.Substring(0, 2), 16), 0x11 });
+                    return null; // normale OBD-afhandeling
+                case 0x7B0:
+                    if (c == "03") return DtcResponse(0x43, absCodes);
+                    if (c == "07") return DtcResponse(0x47, new List<string>());
+                    if (c == "04") { absCodes.Clear(); return Frame(new byte[] { 0x44 }); }
+                    return Frame(new byte[] { 0x7F, Convert.ToByte(c.Substring(0, 2), 16), 0x11 });
+                case 0x780:
+                    if (c.StartsWith("1902"))
+                    {
+                        var msg = new List<byte> { 0x59, 0x02, 0xFF };
+                        foreach (var d in srsCodes) { msg.AddRange(DtcBytes(d.Code)); msg.Add(d.Ftb); msg.Add(d.Status); }
+                        msg.AddRange(DtcBytes("B1000")); msg.Add(0x00); msg.Add(0x50);   // alleen 'niet getest' → moet weggefilterd worden
+                        return Frame(msg.ToArray());
+                    }
+                    if (c == "14FFFFFF") { srsCodes.Clear(); return Frame(new byte[] { 0x54 }); }
+                    return Frame(new byte[] { 0x7F, Convert.ToByte(c.Substring(0, 2), 16), 0x11 });
+                case 0x7C0:
+                    if (c == "1802FF00")
+                    {
+                        var msg = new List<byte> { 0x58, (byte)meterCodes.Count };
+                        foreach (var d in meterCodes) { msg.AddRange(DtcBytes(d)); msg.Add(0xE0); }
+                        return Frame(msg.ToArray());
+                    }
+                    if (c == "14FF00") { meterCodes.Clear(); return Frame(new byte[] { 0x54, 0xFF, 0x00 }); }
+                    return Frame(new byte[] { 0x7F, Convert.ToByte(c.Substring(0, 2), 16), 0x11 });
+                default:
+                    return "NO DATA";
+            }
+        }
+
         private string HandleAt(string c)
         {
+            if (c.StartsWith("ATSH")) { try { header = Convert.ToInt32(c.Substring(4), 16); } catch { return "?"; } return "OK"; }
             switch (c)
             {
-                case "ATZ": echo = true; headers = false; spaces = true; return "\rELM327 v1.5 (demo)";
+                case "ATD": echo = true; headers = false; header = 0x7DF; return "OK";
+                case "ATZ": echo = true; headers = false; spaces = true; header = 0x7DF; return "\rELM327 v1.5 (demo)";
                 case "ATI": return "ELM327 v1.5 (demo)";
                 case "AT@1": return "OBDII to RS232 Interpreter (demo)";
                 case "ATE0": echo = false; return "OK";
@@ -192,6 +241,13 @@ namespace OBD2Scanner
             if (c.Length < 2 || c.Length % 2 != 0) return "?";
             byte mode;
             try { mode = Convert.ToByte(c.Substring(0, 2), 16); } catch { return "?"; }
+            respId = 0x7E8;
+            if (header != 0x7DF)
+            {
+                string m = HandleModule(c);
+                if (m != null) return m;
+            }
+            else if (c == "3E00") return Frame(new byte[] { 0x7E, 0x00 });
 
             switch (mode)
             {
@@ -264,7 +320,7 @@ namespace OBD2Scanner
         private string Frame(byte[] payload)
         {
             if (payload.Length <= 7)
-                return (headers ? "7E8 " + payload.Length.ToString("X2") + (spaces ? " " : "") : "") + Hex(payload);
+                return (headers ? respId.ToString("X3") + " " + payload.Length.ToString("X2") + (spaces ? " " : "") : "") + Hex(payload);
 
             var sb = new StringBuilder();
             sb.Append(payload.Length.ToString("X3")).Append('\r');

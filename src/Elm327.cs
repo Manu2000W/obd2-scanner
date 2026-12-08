@@ -114,6 +114,7 @@ namespace OBD2Scanner
         public string ProtocolName { get; private set; } = "";
         public string ProtocolNumber { get; private set; } = "";
         public string LinkDescription => link.Description;
+        public bool IsDemo => link is SimulatorLink;
         public bool IsOpen => link.IsOpen && !lost;
         public int DefaultTimeout { get; set; } = 2500;
         private bool lost;
@@ -217,7 +218,21 @@ namespace OBD2Scanner
             status?.Invoke("Verbonden.");
         }
 
-        public bool IsCan => ProtocolNumber.Length > 0 && "6789ABC".Contains(ProtocolNumber.Substring(0, 1).ToUpperInvariant());
+        /// <summary>
+        /// Zet de adapter terug in de normale OBD-toestand na werk met eigen headers/filters
+        /// (standaardinstellingen, normale header, protocol opnieuw openen).
+        /// </summary>
+        public async Task RestoreSessionAsync()
+        {
+            await SendAsync("ATD", 3000);
+            await Task.Delay(100);
+            foreach (var cmd in new[] { "ATE0", "ATL0", "ATS1", "ATH0", "ATAT1" })
+                await SendAsync(cmd, 1500);
+            if (ProtocolNumber.Length > 0) await SendAsync("ATTP" + ProtocolNumber, 1500);
+            await SendAsync("0100", 10000);
+        }
+
+        public bool IsCan =>ProtocolNumber.Length > 0 && "6789ABC".Contains(ProtocolNumber.Substring(0, 1).ToUpperInvariant());
 
         /// <summary>Standaard (functionele) header voor het actieve protocol.</summary>
         public string DefaultHeader

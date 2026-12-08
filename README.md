@@ -1,4 +1,4 @@
-# OBD-2 Scanner (Windows)
+﻿# OBD-2 Scanner (Windows)
 
 `OBD2Scanner.exe` is één los bestand (~190 KB). Kopieer het naar elke Windows 10/11-pc en start het; installeren is niet nodig.
 Het programma gebruikt .NET Framework 4.8, dat standaard in Windows zit.
@@ -7,10 +7,14 @@ Het programma gebruikt .NET Framework 4.8, dat standaard in Windows zit.
 
 ![Overzicht](screenshots/1-overzicht.png)
 ![Live data](screenshots/3-livedata.png)
+![Alle modules](screenshots/6-alle-modules.png)
+![Lexus/Toyota](screenshots/7-lexus-toyota.png)
 
 ## Functies
 - **Overzicht**: VIN, regelmodule, kalibratie-ID, OBD-norm, protocol, accuspanning, status van het storingslampje (MIL) en readiness-monitors
 - **Foutcodes**: opgeslagen, wachtende en permanente codes met Nederlandse omschrijving, foutcodes wissen (met bevestiging), freeze frame en rapport als .txt
+- **Alle modules**: zoekt alle regelmodules op de CAN-bus (ABS, airbag, automaat, instrumentenpaneel, …) en leest en wist hun foutcodes via UDS, KWP2000 of OBD. Alleen voor auto's met CAN-diagnose (meestal vanaf ±2008)
+- **Lexus/Toyota**: ABS, VSC en airbag van oudere Toyota/Lexus (±1998–2005) uitlezen met knippercodes (TC–CG), opzoektabel, wissen van ABS-codes en het resetten van het onderhoudslampje. Eigen codes: `toyota_knippercodes.csv` (`ABS;32;omschrijving`)
 - **Live data**: alle ondersteunde mode-01-parameters met min/max, tot 4 grafieken en opname naar CSV (Excel)
 - **Geavanceerd**: terminal voor ruwe ELM327/OBD-commando's (wijzigende commando's vragen eerst om bevestiging), regelmodules zoeken en fabrikantspecifieke DID's lezen (UDS 0x22)
 - **Log**: al het verkeer met de adapter, handig bij problemen met klonen
@@ -28,4 +32,4 @@ Zet naast de .exe een bestand `foutcodes.csv` met regels in de vorm `P1234;Omsch
 cd src
 dotnet build -c Release
 ```
-Tests: `tools\selftest.ps1` (protocol-logica) en `powershell -STA -File tools\uitest.ps1` (GUI, demo-modus).
+Tests: `tools\selftest.ps1` (protocol-logica), `tools\moduletest.ps1` (modulescanner) en `powershell -STA -File tools\uitest.ps1` (GUI, demo-modus).

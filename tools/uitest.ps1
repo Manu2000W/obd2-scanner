@@ -5,6 +5,7 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 $asm = [Reflection.Assembly]::LoadFrom((Resolve-Path "$PSScriptRoot\..\src\bin\Release\OBD2Scanner.exe"))
 $BF = [Reflection.BindingFlags]'NonPublic,Instance'
+[Windows.Forms.Application]::EnableVisualStyles()
 $form = New-Object OBD2Scanner.MainForm
 function F($n) { $form.GetType().GetField($n, $BF).GetValue($form) }
 function M($n, $a = @()) { $form.GetType().GetMethod($n, $BF).Invoke($form, $a) }
@@ -23,6 +24,14 @@ Wait (M 'RunAsync' @('Foutcodes lezen', [Func[Threading.Tasks.Task]] { M 'ReadDt
 Wait (M 'ReadFreezeFrameAsync'); Pump 300
 "DTC-rijen: " + (F 'lvDtc').Items.Count + "  freeze-rijen: " + (F 'lvFreeze').Items.Count
 Shot "2-foutcodes.png"
+$tabs.SelectedTab = (F 'pageModules'); Pump 300
+Wait (M 'ScanModulesAsync') 120000; Pump 300
+"Module-rijen: " + (F 'lvModules').Items.Count + "  " + (F 'lblModProgress').Text
+Shot "6-alle-modules.png"
+$tabs.SelectedTab = (F 'pageToyota'); Pump 300
+(F 'numBlink').Value = 32; M 'LookupBlink'; Pump 300
+"Knippercode: " + (F 'lblBlinkResult').Text
+Shot "7-lexus-toyota.png"
 $tabs.SelectedTab = (F 'pageLive'); Pump 300
 $live = M 'ToggleLiveAsync'
 Pump 10000
@@ -38,3 +47,4 @@ $form.Width = 700; $form.Height = 400; Pump 500; $tabs.SelectedTab = (F 'pageLiv
 "Klein venster OK"
 $form.Close(); Pump 300
 "klaar"
+
