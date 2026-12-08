@@ -25,6 +25,11 @@ Het programma gebruikt .NET Framework 4.8, dat standaard in Windows zit.
 - **Log**: al het verkeer met de adapter, handig bij problemen met klonen
 - **Demo-modus**: alles uitproberen zonder auto
 
+## Taal / Language
+Bovenaan het venster kies je **Nederlands** of **English** (het programma start dan opnieuw). Vertalingen staan in `src/lang/en.txt` (Nederlandse tekst TAB vertaling). Een eigen taal toevoegen: maak `taal-xx.txt` (bijv. `taal-de.txt`, eerste regel `#naam: Deutsch`) naast de .exe of in `%APPDATA%\OBD2Scanner`. Alle Nederlandse teksten staan in `lang/strings-nl.txt` (te maken met `tools/extract-strings.ps1`).
+
+![English](screenshots-en/1-overzicht.png)
+
 ## Updates
 In het tabblad **Help** kan de app op GitHub controleren of er een nieuwere release is en zichzelf bijwerken (alleen `OBD2Scanner.exe` wordt vervangen; garage, instellingen en profielen blijven staan, en van de garage wordt eerst een reservekopie gemaakt). Bij een privé-repository is een fine-grained token met `Contents: Read-only` nodig; dat wordt met Windows-DPAPI versleuteld opgeslagen.
 

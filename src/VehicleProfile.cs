@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -42,7 +42,7 @@ namespace OBD2Scanner
 
         public bool IsBmw => Addressing.Equals("bmw", StringComparison.OrdinalIgnoreCase);
         public bool HexCodes => CodeFormat.Equals("hex", StringComparison.OrdinalIgnoreCase);
-        public override string ToString() => Name;
+        public override string ToString() => Lang.T(Name);
 
         public string ModuleName(int address)
             => Modules.TryGetValue(address, out var n) ? n : "Onbekende module";
@@ -251,3 +251,4 @@ namespace OBD2Scanner
         }
     }
 }
+

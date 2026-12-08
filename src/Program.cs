@@ -26,6 +26,7 @@ namespace OBD2Scanner
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
             Application.ThreadException += (s, e) => ShowError(e.Exception);
             AppDomain.CurrentDomain.UnhandledException += (s, e) => ShowError(e.ExceptionObject as Exception);
+            Lang.InitFromSettings();
             Updater.CleanupAfterUpdate();
             Application.Run(new MainForm());
         }
@@ -39,10 +40,11 @@ namespace OBD2Scanner
                 System.IO.File.AppendAllText(System.IO.Path.Combine(dir, "fouten.log"), $"{DateTime.Now:yyyy-MM-dd HH:mm:ss}\r\n{ex}\r\n\r\n");
             }
             catch { }
-            MessageBox.Show("Er is een onverwachte fout opgetreden:\n\n" + ex?.Message, "OBD-2 Scanner",
+            Msg.Show(Lang.T("Er is een onverwachte fout opgetreden:") + "\n\n" + ex?.Message, "OBD-2 Scanner",
                 MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 }
+
 
 

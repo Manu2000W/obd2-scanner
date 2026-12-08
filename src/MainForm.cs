@@ -37,8 +37,9 @@ namespace OBD2Scanner
         };
 
         // ---- Bediening ----
-        private ComboBox cbPort, cbBaud, cbProtocol;
-        private const string AutoPort = "Automatisch zoeken (alle poorten)";
+        private ComboBox cbPort, cbBaud, cbProtocol, cbLanguage;
+        private string chosenLanguage = Lang.Current;
+        private static readonly string AutoPort = Lang.T("Automatisch zoeken (alle poorten)");
         private Button btnConnect, btnRefreshPorts;
         private CheckBox chkDemo;
         private ToolStripStatusLabel stState, stAdapter, stProtocol, stVoltage;
@@ -110,10 +111,12 @@ namespace OBD2Scanner
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
 
             try { garage.Load(); } catch (Exception ex) { Log("Garage kon niet worden geladen: " + ex.Message); }
+            Lang.TranslateData();
             BuildUi();
             RefreshPorts();
             LoadSettings();
             UpdateConnectionUi();
+            Lang.Apply(this);
 
             var logTimer = new System.Windows.Forms.Timer { Interval = 250 };
             logTimer.Tick += (s, e) => FlushLog();
@@ -165,7 +168,7 @@ namespace OBD2Scanner
             cbPort = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = S(360) };
             btnRefreshPorts = new Button { Text = "↻", Width = S(32), Height = S(25) };
             btnRefreshPorts.Click += (s, e) => RefreshPorts();
-            new ToolTip().SetToolTip(btnRefreshPorts, "Poortenlijst vernieuwen");
+            new ToolTip().SetToolTip(btnRefreshPorts, Lang.T("Poortenlijst vernieuwen"));
             cbBaud = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = S(110) };
             cbBaud.Items.Add("Automatisch");
             foreach (var b in SerialLink.AutoBaudRates.OrderBy(x => x)) cbBaud.Items.Add(b.ToString());
@@ -178,7 +181,26 @@ namespace OBD2Scanner
             btnConnect = new Button { Text = "Verbinden", Width = S(130), Height = S(28), Font = new Font(Font, FontStyle.Bold), BackColor = Color.FromArgb(0, 120, 215), ForeColor = Color.White, FlatStyle = FlatStyle.Flat, Margin = new Padding(S(12), S(2), 0, 0) };
             btnConnect.Click += async (s, e) => { if (obd != null) await DisconnectAsync(); else await ConnectAsync(); };
 
-            top.Controls.AddRange(new Control[] { Lbl("Poort:"), cbPort, btnRefreshPorts, Lbl("Baudrate:"), cbBaud, Lbl("Protocol:"), cbProtocol, chkDemo, btnConnect });
+            cbLanguage = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = S(110), Margin = new Padding(S(3), S(4), 0, 0) };
+            var langs = Lang.Available();
+            foreach (var l in langs) cbLanguage.Items.Add(l.Name);
+            cbLanguage.SelectedIndex = Math.Max(0, langs.FindIndex(l => l.Code == Lang.Current));
+            cbLanguage.Tag = "notranslate";
+            cbLanguage.SelectedIndexChanged += (s, e) =>
+            {
+                string code = langs[cbLanguage.SelectedIndex].Code;
+                if (code == chosenLanguage) return;
+                chosenLanguage = code;
+                SaveSettings();
+                if (Msg.Show(this, "De taal wordt gewijzigd nadat het programma opnieuw is gestart. Nu opnieuw starten?", "Taal wijzigen",
+                        MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+                {
+                    liveCts?.Cancel();
+                    elm?.Dispose();
+                    Application.Restart();
+                }
+            };
+            top.Controls.AddRange(new Control[] { Lbl("Poort:"), cbPort, btnRefreshPorts, Lbl("Baudrate:"), cbBaud, Lbl("Protocol:"), cbProtocol, chkDemo, btnConnect, Lbl("Taal:"), cbLanguage });
 
             // --- Statusbalk ---
             var status = new StatusStrip();
@@ -386,13 +408,13 @@ namespace OBD2Scanner
             {
                 string dir = VehicleProfile.EnsureFolder();
                 Process.Start("explorer.exe", "\"" + dir + "\"");
-                MessageBox.Show(this,
+                Msg.Show(this,
                     "In deze map staan de profielen als JSON-bestanden. Je kunt ze met Kladblok aanpassen of een kopie maken voor een ander merk:\n\n" +
                     "• \"modules\": adres → naam\n• \"foutcodes\": code → omschrijving (bv. \"480A14\": \"...\")\n" +
                     "• \"dids\": gegevens die 'Module-info' leest\n• \"vinBegin\": begin van het chassisnummer voor automatische keuze\n\n" +
                     "Klik daarna op 'Herladen'.\n\nMap: " + dir, "Profielen", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
-            catch (Exception ex) { MessageBox.Show(this, "Kan de profielenmap niet openen: " + ex.Message, "Profielen"); }
+            catch (Exception ex) { Msg.Show(this, "Kan de profielenmap niet openen: " + ex.Message, "Profielen"); }
         }
 
         /// <summary>Kiest automatisch een profiel op basis van het chassisnummer.</summary>
@@ -408,7 +430,7 @@ namespace OBD2Scanner
         {
             if (!(lvModules.SelectedItems.Count > 0 && lvModules.SelectedItems[0].Tag is EcuModule m))
             {
-                MessageBox.Show(this, "Klik eerst in de lijst op een regel van een module.", "Module-info", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                Msg.Show(this, "Klik eerst in de lijst op een regel van een module.", "Module-info", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
             List<(string Name, string Value)> items = null;
@@ -418,13 +440,13 @@ namespace OBD2Scanner
                 ? "De module gaf geen identificatiegegevens terug."
                 : string.Join("\r\n", items.Select(x => $"{x.Name}:  {x.Value}"));
             Log($"Module-info {m.Label}: " + text.Replace("\r\n", " | "));
-            MessageBox.Show(this, $"{m.Label}  [{m.Method ?? "?"}]\n\n{text}", "Module-info", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            Msg.Show(this, $"{m.Label}  [{m.Method ?? "?"}]\n\n{text}", "Module-info", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
         private bool CheckModulesSupported()
         {
             if (new ModuleScanner(elm, CurrentProfile).Supported) return true;
-            MessageBox.Show(this,
+            Msg.Show(this,
                 "Deze functie werkt alleen bij auto's met CAN-diagnose (11 bit).\n\n" +
                 $"Jouw auto gebruikt: {elm.ProtocolName}.\n\n" +
                 "Bij oudere auto's (zoals Toyota/Lexus van vóór ±2005) lees je ABS en airbag uit met knippercodes: " +
@@ -497,11 +519,11 @@ namespace OBD2Scanner
         {
             if (!(lvModules.SelectedItems.Count > 0 && lvModules.SelectedItems[0].Tag is EcuModule m))
             {
-                MessageBox.Show(this, "Klik eerst in de lijst op een regel van de module die je wilt wissen.", "Module wissen", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                Msg.Show(this, "Klik eerst in de lijst op een regel van de module die je wilt wissen.", "Module wissen", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
             bool airbag = m.Name.Contains("Airbag");
-            var answer = MessageBox.Show(this,
+            var answer = Msg.Show(this,
                 $"Foutcodes wissen in module {m.Label}?\n\n" +
                 (airbag ? "LET OP – airbagsysteem: wis alleen als de oorzaak is verholpen. Gaat het airbaglampje daarna niet uit, " +
                           "dan werkt de airbag mogelijk niet. Laat het dan nakijken.\n\n" : "") +
@@ -515,7 +537,7 @@ namespace OBD2Scanner
                 Log($"Wissen {m.Label}: {msg}");
                 await scanner.ReadDtcsAsync(new[] { m }, ModProgress(), ct);
                 ShowModules();
-                MessageBox.Show(this, ok ? $"Module {m.Label}: foutcodes gewist." + (m.Dtcs.Count > 0 ? $"\n\nEr staan nog/weer {m.Dtcs.Count} code(s): de storing is waarschijnlijk nog aanwezig." : "")
+                Msg.Show(this, ok ? $"Module {m.Label}: foutcodes gewist." + (m.Dtcs.Count > 0 ? $"\n\nEr staan nog/weer {m.Dtcs.Count} code(s): de storing is waarschijnlijk nog aanwezig." : "")
                                          : $"Module {m.Label}: {msg}",
                     "Module wissen", MessageBoxButtons.OK, ok ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
             });
@@ -535,7 +557,7 @@ namespace OBD2Scanner
             foreach (var m in modules)
             {
                 string method = m.Method == null ? "" : $"   [{m.Method}]";
-                var g = new ListViewGroup($"{m.Route}   {m.Name}{method}   –   {(m.Read ? m.Dtcs.Count + " foutcode(s)" : "niet gelezen")}");
+                var g = new ListViewGroup($"{m.Route}   {Lang.T(m.Name)}{method}   –   {(m.Read ? m.Dtcs.Count + Lang.T(" foutcode(s)") : Lang.T("niet gelezen"))}");
                 lvModules.Groups.Add(g);
                 if (!m.Read || m.Error != null || m.Dtcs.Count == 0)
                 {
@@ -558,6 +580,7 @@ namespace OBD2Scanner
                 }
             }
             lvModules.EndUpdate();
+            Lang.ApplyList(lvModules);
         }
 
         // ---------------- Oudere auto's (container) ----------------
@@ -641,7 +664,7 @@ namespace OBD2Scanner
 
             var btnProto = Btn("Protocol: ISO 9141-2", b =>
             {
-                if (obd != null) { MessageBox.Show(this, "Verbreek eerst de huidige verbinding.", "Protocol", MessageBoxButtons.OK, MessageBoxIcon.Information); return Task.CompletedTask; }
+                if (obd != null) { Msg.Show(this, "Verbreek eerst de huidige verbinding.", "Protocol", MessageBoxButtons.OK, MessageBoxIcon.Information); return Task.CompletedTask; }
                 cbProtocol.SelectedIndex = 3;
                 SetStatus("Protocol ingesteld op ISO 9141-2. Klik op Verbinden.");
                 return Task.CompletedTask;
@@ -755,6 +778,7 @@ namespace OBD2Scanner
                 lvBlink.Items.Add(it);
             }
             lvBlink.EndUpdate();
+            Lang.ApplyList(lvBlink);
         }
 
         private void LookupBlink()
@@ -773,7 +797,7 @@ namespace OBD2Scanner
             g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
             g.Clear(Color.White);
             using (var title = new Font("Segoe UI", 9.5F, FontStyle.Bold))
-                g.DrawString("OBD-stekker in de auto (DLC3), vooraanzicht", title, Brushes.Black, S(8), S(6));
+                g.DrawString(Lang.T("OBD-stekker in de auto (DLC3), vooraanzicht"), title, Brushes.Black, S(8), S(6));
 
             float w = Math.Min(area.Width - S(40), S(400)), h = S(100);
             float x0 = (area.Width - w) / 2f, y0 = S(34);
@@ -808,12 +832,12 @@ namespace OBD2Scanner
             using (var orange = new SolidBrush(Color.FromArgb(245, 140, 20)))
             {
                 g.FillRectangle(orange, S(14), ly + S(3), S(12), S(12));
-                g.DrawString("Pin 13 = TC (diagnose)", f, Brushes.Black, S(30), ly);
+                g.DrawString(Lang.T("Pin 13 = TC (diagnose)"), f, Brushes.Black, S(30), ly);
                 g.FillRectangle(green, S(200), ly + S(3), S(12), S(12));
-                g.DrawString("Pin 4 = CG (massa)", f, Brushes.Black, S(216), ly);
-                g.DrawString("Verbind 13 met 4 met een draadje. Pin 16 = +12 V: daar NIET aankomen.", f, Brushes.DimGray, S(14), ly + S(22));
-                g.DrawString("Brede rij boven: pin 1–8, onder: 9–16. De nummers staan vaak", f, Brushes.DimGray, S(14), ly + S(42));
-                g.DrawString("klein op de stekker gedrukt: controleer die even.", f, Brushes.DimGray, S(14), ly + S(60));
+                g.DrawString(Lang.T("Pin 4 = CG (massa)"), f, Brushes.Black, S(216), ly);
+                g.DrawString(Lang.T("Verbind 13 met 4 met een draadje. Pin 16 = +12 V: daar NIET aankomen."), f, Brushes.DimGray, S(14), ly + S(22));
+                g.DrawString(Lang.T("Brede rij boven: pin 1–8, onder: 9–16. De nummers staan vaak"), f, Brushes.DimGray, S(14), ly + S(42));
+                g.DrawString(Lang.T("klein op de stekker gedrukt: controleer die even."), f, Brushes.DimGray, S(14), ly + S(60));
             }
         }
 
@@ -1115,7 +1139,7 @@ namespace OBD2Scanner
                 UpdateConnectionUi();
                 SetStatus("Verbinden mislukt.");
                 Log("Verbinden mislukt: " + ex.Message);
-                MessageBox.Show(this, ex.Message, "Verbinden mislukt", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                Msg.Show(this, ex.Message, "Verbinden mislukt", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
             finally
             {
@@ -1173,7 +1197,7 @@ namespace OBD2Scanner
         // =====================================================================
         private async Task RunAsync(string what, Func<Task> action, Control sender = null)
         {
-            if (obd == null) { MessageBox.Show(this, "Maak eerst verbinding met de adapter.", Text); return; }
+            if (obd == null) { Msg.Show(this, "Maak eerst verbinding met de adapter.", Text); return; }
             if (sender != null) sender.Enabled = false;
             actionsRunning++;
             UseWaitCursor = true;
@@ -1187,7 +1211,7 @@ namespace OBD2Scanner
             {
                 SetStatus(what + ": fout – " + ex.Message);
                 Log($"{what}: {ex.Message}");
-                MessageBox.Show(this, ex.Message, what, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                Msg.Show(this, ex.Message, what, MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
             finally
             {
@@ -1255,6 +1279,7 @@ namespace OBD2Scanner
                 }
             }
             lvReady.EndUpdate();
+            Lang.ApplyList(lvReady);
         }
 
         // =====================================================================
@@ -1311,7 +1336,7 @@ namespace OBD2Scanner
 
         private void SaveTokenFromBox()
         {
-            if (string.IsNullOrWhiteSpace(txtUpdateToken.Text)) { MessageBox.Show(this, "Plak eerst het token in het vak.", "Token", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+            if (string.IsNullOrWhiteSpace(txtUpdateToken.Text)) { Msg.Show(this, "Plak eerst het token in het vak.", "Token", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
             Updater.SaveToken(txtUpdateToken.Text);
             txtUpdateToken.Clear();
             UpdateTokenState();
@@ -1330,7 +1355,7 @@ namespace OBD2Scanner
                 if (u == null)
                 {
                     lblUpdateStatus.Text = $"Je hebt de nieuwste versie ({Updater.CurrentVersion}).";
-                    if (!silent) MessageBox.Show(this, $"Je hebt de nieuwste versie ({Updater.CurrentVersion}).", "Updates", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    if (!silent) Msg.Show(this, $"Je hebt de nieuwste versie ({Updater.CurrentVersion}).", "Updates", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     return;
                 }
                 lblUpdateStatus.Text = $"Nieuwe versie beschikbaar: {u.Version}";
@@ -1341,7 +1366,7 @@ namespace OBD2Scanner
                 string msg = ex is System.Net.Http.HttpRequestException || ex is TaskCanceledException ? "Geen verbinding met GitHub (internet?)." : ex.Message;
                 lblUpdateStatus.Text = "Controleren mislukt: " + msg;
                 Log("Update controleren mislukt: " + ex.Message);
-                if (!silent) MessageBox.Show(this, msg, "Updates", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                if (!silent) Msg.Show(this, msg, "Updates", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
             finally { btnUpdateCheck.Enabled = true; }
         }
@@ -1350,7 +1375,7 @@ namespace OBD2Scanner
         {
             string notes = (u.Notes ?? "").Trim();
             if (notes.Length > 1200) notes = notes.Substring(0, 1200) + "…";
-            var answer = MessageBox.Show(this,
+            var answer = Msg.Show(this,
                 $"Er is een nieuwe versie: {u.Version} (je hebt {Updater.CurrentVersion}).\n\n{notes}\n\n" +
                 "Nu bijwerken? Alleen het programma wordt vervangen; je auto's, geschiedenis, instellingen en profielen blijven bewaard " +
                 "(er wordt eerst een reservekopie van de garage gemaakt). Het programma start daarna opnieuw.",
@@ -1359,7 +1384,7 @@ namespace OBD2Scanner
 
             if (!Updater.CanWriteExeFolder())
             {
-                MessageBox.Show(this, "Het programma staat in een map waarin het zichzelf niet mag vervangen (bijvoorbeeld Program Files).\n\n" +
+                Msg.Show(this, "Het programma staat in een map waarin het zichzelf niet mag vervangen (bijvoorbeeld Program Files).\n\n" +
                     "Download de nieuwe versie handmatig; de releasepagina wordt geopend.", "Update", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 try { Process.Start(u.HtmlUrl); } catch { }
                 return;
@@ -1381,7 +1406,7 @@ namespace OBD2Scanner
             {
                 SetStatus("Update mislukt: " + ex.Message);
                 Log("Update mislukt: " + ex);
-                MessageBox.Show(this, "De update is niet gelukt; de huidige versie blijft gewoon werken.\n\n" + ex.Message, "Update", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                Msg.Show(this, "De update is niet gelukt; de huidige versie blijft gewoon werken.\n\n" + ex.Message, "Update", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
             finally { UseWaitCursor = false; }
         }
@@ -1491,7 +1516,7 @@ namespace OBD2Scanner
                 if (v == select) it.Selected = true;
             }
             if (garage.Vehicles.Count == 0)
-                lvGarage.Items.Add(new ListViewItem("Nog geen auto's – verbind met een auto of klik op 'Nieuwe auto…'") { ForeColor = Color.DimGray });
+                lvGarage.Items.Add(new ListViewItem(Lang.T("Nog geen auto's – verbind met een auto of klik op 'Nieuwe auto…'")) { ForeColor = Color.DimGray });
             lvGarage.EndUpdate();
             lblGarageCurrent.Text = currentVehicle != null ? "Verbonden: " + currentVehicle.DisplayName
                                   : obd != null ? "Verbonden auto is (nog) niet gekoppeld" : "";
@@ -1502,8 +1527,8 @@ namespace OBD2Scanner
             foreach (var tb in garageFields.Values) { tb.Enabled = v != null; }
             cbGarageProfile.Enabled = v != null;
             cbGarageProfile.Items.Clear();
-            cbGarageProfile.Items.Add("(automatisch)");
-            foreach (var p in profiles) cbGarageProfile.Items.Add(p.Name);
+            cbGarageProfile.Items.Add(Lang.T("(automatisch)"));
+            foreach (var p in profiles) cbGarageProfile.Items.Add(Lang.T(p.Name));
             cbGarageProfile.SelectedIndex = 0;
             lvHistory.Items.Clear();
             if (v == null)
@@ -1515,18 +1540,18 @@ namespace OBD2Scanner
             garageFields["Naam"].Text = v.Name; garageFields["Merk"].Text = v.Make; garageFields["Model"].Text = v.Model;
             garageFields["Bouwjaar"].Text = v.Year; garageFields["Motor"].Text = v.Engine; garageFields["Kenteken"].Text = v.Plate;
             garageFields["VIN"].Text = v.Vin; garageFields["Notities"].Text = v.Notes;
-            int pi = cbGarageProfile.Items.IndexOf(v.ProfileName);
-            cbGarageProfile.SelectedIndex = pi > 0 ? pi : 0;
+            int pi = profiles.FindIndex(p => p.Name == v.ProfileName);
+            cbGarageProfile.SelectedIndex = pi >= 0 ? pi + 1 : 0;
             lblGarageInfo.Text =
-                $"Protocol: {(string.IsNullOrEmpty(v.ProtocolName) ? "nog onbekend" : v.ProtocolName)}   •   " +
-                $"Bekende modules: {v.Modules.Count}   •   Eerst gezien: {v.FirstSeen:dd-MM-yyyy}" +
-                (string.IsNullOrEmpty(v.Vin) && string.IsNullOrEmpty(v.Fingerprint) ? "\r\nNog niet gekoppeld aan een auto: verbind en klik op 'Koppel aan verbonden auto'." : "");
+                Lang.T($"Protocol: {(string.IsNullOrEmpty(v.ProtocolName) ? Lang.T("nog onbekend") : v.ProtocolName)}") + "   •   " +
+                Lang.T($"Bekende modules: {v.Modules.Count}   •   Eerst gezien: {v.FirstSeen:dd-MM-yyyy}") +
+                (string.IsNullOrEmpty(v.Vin) && string.IsNullOrEmpty(v.Fingerprint) ? "\r\n" + Lang.T("Nog niet gekoppeld aan een auto: verbind en klik op 'Koppel aan verbonden auto'.") : "");
             foreach (var h in v.History.AsEnumerable().Reverse())
             {
                 var it = new ListViewItem(h.Date.ToString("dd-MM-yyyy HH:mm"));
-                it.SubItems.Add(h.Source);
+                it.SubItems.Add(Lang.T(h.Source));
                 it.SubItems.Add(h.Odometer.HasValue ? h.Odometer.Value.ToString("N0") : "");
-                it.SubItems.Add(h.Codes.Count == 0 ? "geen" : string.Join(", ", h.Codes));
+                it.SubItems.Add(h.Codes.Count == 0 ? Lang.T("geen") : Lang.T(string.Join(", ", h.Codes)));
                 it.ForeColor = h.Codes.Count == 0 ? Color.DarkGreen : Color.Firebrick;
                 lvHistory.Items.Add(it);
             }
@@ -1539,19 +1564,19 @@ namespace OBD2Scanner
             string vin = garageFields["VIN"].Text.Trim();
             if (vin.Length > 0 && !VinDecoder.Decode(vin).Valid)
             {
-                MessageBox.Show(this, VinDecoder.Decode(vin).Error, "Opslaan", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                Msg.Show(this, VinDecoder.Decode(vin).Error, "Opslaan", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
             var other = vin.Length > 0 ? garage.FindByVin(vin) : null;
             if (other != null && other != v)
             {
-                MessageBox.Show(this, $"Dit VIN hoort al bij '{other.DisplayName}'.", "Opslaan", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                Msg.Show(this, $"Dit VIN hoort al bij '{other.DisplayName}'.", "Opslaan", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
             v.Name = garageFields["Naam"].Text.Trim(); v.Make = garageFields["Merk"].Text.Trim(); v.Model = garageFields["Model"].Text.Trim();
             v.Year = garageFields["Bouwjaar"].Text.Trim(); v.Engine = garageFields["Motor"].Text.Trim(); v.Plate = garageFields["Kenteken"].Text.Trim();
             v.Vin = vin; v.Notes = garageFields["Notities"].Text;
-            v.ProfileName = cbGarageProfile.SelectedIndex > 0 ? cbGarageProfile.Text : "";
+            v.ProfileName = cbGarageProfile.SelectedIndex > 0 && cbGarageProfile.SelectedIndex - 1 < profiles.Count ? profiles[cbGarageProfile.SelectedIndex - 1].Name : "";
             SaveGarage();
             FillGarageList(v);
             if (v == currentVehicle) { UpdateVehicleLabel(); ApplyVehicleProfile(); }
@@ -1561,7 +1586,7 @@ namespace OBD2Scanner
         private void FillFieldsFromVin()
         {
             var vi = VinDecoder.Decode(garageFields["VIN"].Text);
-            if (!vi.Valid) { MessageBox.Show(this, vi.Error, "Invullen uit VIN", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+            if (!vi.Valid) { Msg.Show(this, vi.Error, "Invullen uit VIN", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
             if (vi.Manufacturer != null) garageFields["Merk"].Text = vi.Manufacturer;
             if (vi.Model != null) garageFields["Model"].Text = vi.Model;
             if (vi.ModelYear != null) garageFields["Bouwjaar"].Text = vi.ModelYear;
@@ -1584,16 +1609,16 @@ namespace OBD2Scanner
             SaveGarage();
             FillGarageList(v);
             if (obd != null && currentVehicle == null &&
-                MessageBox.Show(this, $"Is '{v.Name}' de auto waarmee je nu verbonden bent?", "Nieuwe auto", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+                Msg.Show(this, $"Is '{v.Name}' de auto waarmee je nu verbonden bent?", "Nieuwe auto", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
                 LinkVehicle(v);
         }
 
         private void LinkToCurrentConnection()
         {
             var v = SelectedGarageVehicle;
-            if (v == null) { MessageBox.Show(this, "Kies eerst links de auto waarmee je verbonden bent.", "Koppelen", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+            if (v == null) { Msg.Show(this, "Kies eerst links de auto waarmee je verbonden bent.", "Koppelen", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
             if (currentVehicle != null && currentVehicle != v &&
-                MessageBox.Show(this, $"De verbonden auto is nu gekoppeld aan '{currentVehicle.DisplayName}'. Toch koppelen aan '{v.DisplayName}'?",
+                Msg.Show(this, $"De verbonden auto is nu gekoppeld aan '{currentVehicle.DisplayName}'. Toch koppelen aan '{v.DisplayName}'?",
                     "Koppelen", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
             LinkVehicle(v);
         }
@@ -1616,7 +1641,7 @@ namespace OBD2Scanner
         {
             var v = SelectedGarageVehicle;
             if (v == null) return;
-            if (MessageBox.Show(this, $"'{v.DisplayName}' en de hele geschiedenis ervan verwijderen?\n\n(Er blijft één reservekopie van het vorige bestand bewaard: garage.json.bak.)",
+            if (Msg.Show(this, $"'{v.DisplayName}' en de hele geschiedenis ervan verwijderen?\n\n(Er blijft één reservekopie van het vorige bestand bewaard: garage.json.bak.)",
                     "Verwijderen", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
             garage.Vehicles.Remove(v);
             if (currentVehicle == v) { currentVehicle = null; UpdateVehicleLabel(); }
@@ -1645,9 +1670,9 @@ namespace OBD2Scanner
                     var (added, updated) = garage.Import(dlg.FileName);
                     SaveGarage();
                     FillGarageList();
-                    MessageBox.Show(this, $"{added} auto('s) toegevoegd, {updated} bijgewerkt.", "Importeren", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    Msg.Show(this, $"{added} auto('s) toegevoegd, {updated} bijgewerkt.", "Importeren", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }
-                catch (Exception ex) { MessageBox.Show(this, "Importeren mislukt: " + ex.Message, "Importeren", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+                catch (Exception ex) { Msg.Show(this, "Importeren mislukt: " + ex.Message, "Importeren", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
             }
         }
 
@@ -1754,7 +1779,7 @@ namespace OBD2Scanner
                 lastVin ?? "");
             if (vin == null) return;
             var vi = VinDecoder.Decode(vin);
-            if (!vi.Valid) { MessageBox.Show(this, vi.Error, "VIN decoderen", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+            if (!vi.Valid) { Msg.Show(this, vi.Error, "VIN decoderen", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
             info["VIN (chassisnummer)"].Text = vi.Vin + (obd == null ? "  (handmatig ingevoerd)" : "");
             if (obd != null && currentVehicle != null && string.IsNullOrEmpty(currentVehicle.Vin))
             {
@@ -1774,10 +1799,10 @@ namespace OBD2Scanner
         {
             if (string.IsNullOrEmpty(lastVin))
             {
-                MessageBox.Show(this, "Er is nog geen VIN bekend. Verbind met de auto of gebruik 'VIN decoderen…'.", "Online opzoeken", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                Msg.Show(this, "Er is nog geen VIN bekend. Verbind met de auto of gebruik 'VIN decoderen…'.", "Online opzoeken", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
-            var answer = MessageBox.Show(this,
+            var answer = Msg.Show(this,
                 "Het VIN wordt naar het klembord gekopieerd en de gratis VIN-decoder van de Amerikaanse NHTSA wordt in je browser geopend. " +
                 "Plak het VIN daar (Ctrl+V) in het zoekveld.\n\n" +
                 "De app stuurt zelf niets naar internet. De NHTSA-decoder is het meest compleet voor auto's voor de Amerikaanse markt; " +
@@ -1799,6 +1824,7 @@ namespace OBD2Scanner
                 var cancel = new Button { Text = "Annuleren", DialogResult = DialogResult.Cancel, Left = S(366), Top = S(105), Width = S(82), Height = S(30) };
                 f.Controls.AddRange(new Control[] { lbl, tb, ok, cancel });
                 f.AcceptButton = ok; f.CancelButton = cancel;
+                Lang.Apply(f);
                 return f.ShowDialog(this) == DialogResult.OK ? tb.Text.Trim() : null;
             }
         }
@@ -1878,6 +1904,7 @@ namespace OBD2Scanner
                 lvDtc.Items.Add(it);
             }
             lvDtc.EndUpdate();
+            Lang.ApplyList(lvDtc);
             string summary = $"{list.Count(d => d.Kind == "Opgeslagen")} opgeslagen, {list.Count(d => d.Kind == "In afwachting")} in afwachting, {list.Count(d => d.Kind == "Permanent")} permanent";
             if (warnings.Count > 0) summary += "   (" + string.Join("; ", warnings) + ")";
             SetStatus("Foutcodes: " + summary);
@@ -1895,7 +1922,7 @@ namespace OBD2Scanner
 
         private async Task ClearDtcsAsync()
         {
-            var answer = MessageBox.Show(this,
+            var answer = Msg.Show(this,
                 "Weet je zeker dat je de foutcodes wilt wissen?\n\n" +
                 "Dit wist in de motorregeling:\n" +
                 "  • opgeslagen en wachtende foutcodes\n" +
@@ -1915,11 +1942,11 @@ namespace OBD2Scanner
             {
                 await ReadDtcsAsync();
                 lvFreeze.Items.Clear();
-                MessageBox.Show(this, "De foutcodes zijn gewist.\n\nTip: start de motor en controleer of het storingslampje uit blijft.", "Foutcodes wissen", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                Msg.Show(this, "De foutcodes zijn gewist.\n\nTip: start de motor en controleer of het storingslampje uit blijft.", "Foutcodes wissen", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
             else
             {
-                MessageBox.Show(this, "De auto heeft het wissen niet bevestigd.\n\nVeel auto's weigeren dit als de motor draait. " +
+                Msg.Show(this, "De auto heeft het wissen niet bevestigd.\n\nVeel auto's weigeren dit als de motor draait. " +
                     "Zet de motor uit, het contact aan en probeer het opnieuw.", "Foutcodes wissen", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
         }
@@ -1945,6 +1972,7 @@ namespace OBD2Scanner
                 }
             }
             lvFreeze.EndUpdate();
+            Lang.ApplyList(lvFreeze);
         }
 
         private void ExportReport()
@@ -1972,7 +2000,7 @@ namespace OBD2Scanner
             sb.AppendLine(new string('-', 60));
             foreach (ListViewItem it in lvReady.Items)
                 sb.AppendLine($"{it.Text,-30} {it.SubItems[1].Text}");
-            SaveText(sb.ToString(), "obd-rapport");
+            SaveText(Lang.T(sb.ToString()), "obd-rapport");
         }
 
         // ---------- Live data ----------
@@ -2056,7 +2084,7 @@ namespace OBD2Scanner
                 area.AxisY.TitleFont = new Font("Segoe UI", 8F);
                 area.AxisY.TitleForeColor = Palette[idx];
                 area.AxisX.LabelStyle.Font = area.AxisY.LabelStyle.Font = new Font("Segoe UI", 8F);
-                area.AxisX.Title = idx == 0 ? "tijd (s)" : "";
+                area.AxisX.Title = idx == 0 ? Lang.T("tijd (s)") : "";
                 chart.ChartAreas.Add(area);
                 it.Series.ChartArea = area.Name;
                 it.Series.Color = Palette[idx];
@@ -2069,7 +2097,7 @@ namespace OBD2Scanner
         private async Task RunLiveAsync()
         {
             var defs = clbPids.CheckedItems.Cast<PidDef>().ToList();
-            if (defs.Count == 0) { MessageBox.Show(this, "Vink eerst één of meer parameters aan in de lijst links.", "Live data"); return; }
+            if (defs.Count == 0) { Msg.Show(this, "Vink eerst één of meer parameters aan in de lijst links.", "Live data"); return; }
 
             StreamWriter csv = null;
             if (chkCsv.Checked)
@@ -2140,7 +2168,7 @@ namespace OBD2Scanner
             {
                 SetStatus("Live data gestopt: " + ex.Message);
                 Log("Live data gestopt: " + ex.Message);
-                if (obd == null) MessageBox.Show(this, "Live data gestopt: " + ex.Message, "Live data", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                if (obd == null) Msg.Show(this, "Live data gestopt: " + ex.Message, "Live data", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
             finally
             {
@@ -2165,7 +2193,7 @@ namespace OBD2Scanner
             string compact = cmd.Replace(" ", "").ToUpperInvariant();
             if (RiskyPrefixes.Any(p => compact.StartsWith(p)))
             {
-                var a = MessageBox.Show(this,
+                var a = Msg.Show(this,
                     $"Het commando '{cmd}' kan iets in de auto of de adapter wijzigen (wissen, schrijven, resetten of een routine starten).\n\n" +
                     "Weet je zeker dat je dit wilt versturen?", "Bevestigen", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
                 if (a != DialogResult.Yes) return;
@@ -2180,7 +2208,7 @@ namespace OBD2Scanner
                 string resp = await elm.SendAsync(cmd, 10000);
                 AppendTerm(resp.Length == 0 ? "(leeg antwoord)" : resp);
                 if (compact.StartsWith("ATH") || compact.StartsWith("ATS") || compact.StartsWith("ATE") || compact.StartsWith("ATCAF"))
-                    AppendTerm("  ! Let op: deze instelling kan het uitlezen in de andere tabbladen verstoren. Verbind opnieuw om alles te herstellen.");
+                    AppendTerm(Lang.T("  ! Let op: deze instelling kan het uitlezen in de andere tabbladen verstoren. Verbind opnieuw om alles te herstellen."));
             }
             catch (Exception ex) { AppendTerm("!! " + ex.Message); }
             AppendTerm("");
@@ -2205,9 +2233,9 @@ namespace OBD2Scanner
             await StopLiveAsync();
             lbEcus.Items.Clear();
             var ecus = await obd.ScanEcusAsync();
-            foreach (var e in ecus) lbEcus.Items.Add(e);
-            if (ecus.Count == 0) lbEcus.Items.Add("Geen regelmodules gevonden.");
-            AppendTerm($"Regelmodules die op OBD antwoorden: {ecus.Count}");
+            foreach (var e in ecus) lbEcus.Items.Add(Lang.T(e));
+            if (ecus.Count == 0) lbEcus.Items.Add(Lang.T("Geen regelmodules gevonden."));
+            AppendTerm(Lang.T($"Regelmodules die op OBD antwoorden: {ecus.Count}"));
             foreach (var e in ecus) AppendTerm("   " + e);
             AppendTerm("");
         }
@@ -2233,7 +2261,7 @@ namespace OBD2Scanner
             logQueue.Enqueue($"{DateTime.Now:HH:mm:ss.fff} {(tx ? ">>" : "<<")} {text.Replace("\r\n", " ⏎ ")}");
         }
 
-        private void Log(string text) => logQueue.Enqueue($"{DateTime.Now:HH:mm:ss.fff} ** {text}");
+        private void Log(string text) => logQueue.Enqueue($"{DateTime.Now:HH:mm:ss.fff} ** {Lang.T(text)}");
 
         private void FlushLog()
         {
@@ -2294,6 +2322,7 @@ namespace OBD2Scanner
                     "baud=" + cbBaud.SelectedIndex,
                     "protocol=" + cbProtocol.SelectedIndex,
                     "demo=" + (chkDemo.Checked ? "1" : "0"),
+                    "taal=" + chosenLanguage,
                     "updateRepo=" + txtUpdateRepo.Text.Trim(),
                     "updateAuto=" + (chkUpdateAuto.Checked ? "1" : "0"),
                     "updateLastCheck=" + updateLastCheck.Ticks
@@ -2303,6 +2332,11 @@ namespace OBD2Scanner
         }
     }
 }
+
+
+
+
+
 
 
 

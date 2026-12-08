@@ -1,11 +1,15 @@
 ﻿# GUI-test: opent het hoofdvenster in demo-modus, doorloopt de tabbladen en maakt schermafbeeldingen.
 # Gebruik: powershell -STA -ExecutionPolicy Bypass -File tools\uitest.ps1
-param([string]$OutDir = "$PSScriptRoot\..\screenshots")
+param([string]$OutDir = "$PSScriptRoot\..\screenshots", [string]$Taal = "nl")
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 $asm = [Reflection.Assembly]::LoadFrom((Resolve-Path "$PSScriptRoot\..\src\bin\Release\OBD2Scanner.exe"))
 $BF = [Reflection.BindingFlags]'NonPublic,Instance'
+[Windows.Forms.Application]::SetUnhandledExceptionMode([Windows.Forms.UnhandledExceptionMode]::ThrowException)
+$global:uiErrors = New-Object System.Collections.ArrayList
+[Windows.Forms.Application]::add_ThreadException({ param($s, $e) [void]$global:uiErrors.Add($e.Exception.ToString()) })
 [Windows.Forms.Application]::EnableVisualStyles()
+[OBD2Scanner.Lang]::Load($Taal)
 $form = New-Object OBD2Scanner.MainForm
 function F($n) { $form.GetType().GetField($n, $BF).GetValue($form) }
 function M($n, $a = @()) { $form.GetType().GetMethod($n, $BF).Invoke($form, $a) }
@@ -69,9 +73,16 @@ $form.Width = 700; $form.Height = 400; Pump 500; $tabs.SelectedTab = (F 'pageLiv
 $form.Width = 1240; $form.Height = 800; $tabs.SelectedTab = (F 'pageHelp'); Pump 500
 Shot "10-help-updates.png"
 (F 'chkUpdateAuto').Checked = $true
+$form.GetType().GetField("chosenLanguage", $BF).SetValue($form, "nl")   # eigen taalinstelling niet wijzigen
 $form.Close(); Pump 2000
 "Garagebestand: " + (Test-Path $testGarage) + ", " + (Get-Item $testGarage).Length + " bytes"
+"Fouten tijdens test: " + $global:uiErrors.Count
+$global:uiErrors | Select-Object -First 3 | % { ($_ -split "`n" | Select-Object -First 8) -join "`n" }
 "klaar"
+
+
+
+
 
 
 

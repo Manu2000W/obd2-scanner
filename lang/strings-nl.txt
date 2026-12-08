@@ -1,0 +1,824 @@
+\n\nEr staan nog/weer {0} code(s): de storing is waarschijnlijk nog aanwezig.
+\n\nIs de adapter aangesloten (USB) of gekoppeld (Bluetooth), en krijgt hij stroom (contact aan)?
+\nP0010|Nokkenasverstelling (A) actuator circuit bank 1\nP0011|Nokkenasstand (A) te ver vervroegd / systeemprestatie bank 1\nP0012|Nokkenasstand (A) te ver verlaat bank 1\nP0013|Nokkenasverstelling (B) actuator circuit bank 1\nP0014|Nokkenasstand (B) te ver vervroegd / systeemprestatie bank 1\nP0015|Nokkenasstand (B) te ver verlaat bank 1\nP0016|Correlatie krukas/nokkenas positie bank 1 sensor A\nP0017|Correlatie krukas/nokkenas positie bank 1 sensor B\nP0018|Correlatie krukas/nokkenas positie bank 2 sensor A\nP0019|Correlatie krukas/nokkenas positie bank 2 sensor B\nP0020|Nokkenasverstelling (A) actuator circuit bank 2\nP0021|Nokkenasstand (A) te ver vervroegd bank 2\nP0022|Nokkenasstand (A) te ver verlaat bank 2\nP0030|O2-sensor verwarming regelcircuit B1S1\nP0031|O2-sensor verwarming circuit laag B1S1\nP0032|O2-sensor verwarming circuit hoog B1S1\nP0036|O2-sensor verwarming regelcircuit B1S2\nP0037|O2-sensor verwarming circuit laag B1S2\nP0038|O2-sensor verwarming circuit hoog B1S2\nP0040|O2-sensorsignalen verwisseld bank 1 sensor 1 / bank 2 sensor 1\nP0050|O2-sensor verwarming regelcircuit B2S1\nP0051|O2-sensor verwarming circuit laag B2S1\nP0052|O2-sensor verwarming circuit hoog B2S1\nP0056|O2-sensor verwarming regelcircuit B2S2\nP0057|O2-sensor verwarming circuit laag B2S2\nP0058|O2-sensor verwarming circuit hoog B2S2\nP0068|Correlatie MAP/MAF met gasklepstand\nP0069|Correlatie MAP met barometrische druk\nP0070|Omgevingstemperatuursensor circuit\nP0087|Brandstofrail-/systeemdruk te laag\nP0088|Brandstofrail-/systeemdruk te hoog\nP0089|Brandstofdrukregelaar 1 prestatie\nP0090|Brandstofdrukregelaar 1 regelcircuit\nP0093|Brandstoflek gedetecteerd (groot)\nP0097|Inlaatluchttemperatuursensor 2 circuit laag\nP0098|Inlaatluchttemperatuursensor 2 circuit hoog\nP0100|Luchtmassameter (MAF) circuit storing\nP0101|Luchtmassameter (MAF) bereik/prestatie\nP0102|Luchtmassameter (MAF) circuit laag\nP0103|Luchtmassameter (MAF) circuit hoog\nP0104|Luchtmassameter (MAF) circuit intermitterend\nP0105|MAP/barometrische druk circuit storing\nP0106|MAP/barometrische druk bereik/prestatie\nP0107|MAP/barometrische druk circuit laag\nP0108|MAP/barometrische druk circuit hoog\nP0110|Inlaatluchttemperatuursensor circuit storing\nP0111|Inlaatluchttemperatuursensor bereik/prestatie\nP0112|Inlaatluchttemperatuursensor circuit laag\nP0113|Inlaatluchttemperatuursensor circuit hoog\nP0115|Koelvloeistoftemperatuursensor circuit storing\nP0116|Koelvloeistoftemperatuursensor bereik/prestatie\nP0117|Koelvloeistoftemperatuursensor circuit laag\nP0118|Koelvloeistoftemperatuursensor circuit hoog\nP0119|Koelvloeistoftemperatuursensor intermitterend\nP0120|Gasklep-/pedaalpositiesensor A circuit storing\nP0121|Gasklep-/pedaalpositiesensor A bereik/prestatie\nP0122|Gasklep-/pedaalpositiesensor A circuit laag\nP0123|Gasklep-/pedaalpositiesensor A circuit hoog\nP0125|Koelvloeistoftemperatuur onvoldoende voor closed-loop regeling\nP0128|Thermostaat: koelvloeistoftemperatuur onder regeltemperatuur\nP0170|Brandstoftrim storing bank 1\nP0171|Mengsel te arm bank 1\nP0172|Mengsel te rijk bank 1\nP0173|Brandstoftrim storing bank 2\nP0174|Mengsel te arm bank 2\nP0175|Mengsel te rijk bank 2\nP0180|Brandstoftemperatuursensor A circuit\nP0190|Brandstofraildruksensor circuit storing\nP0191|Brandstofraildruksensor bereik/prestatie\nP0192|Brandstofraildruksensor circuit laag\nP0193|Brandstofraildruksensor circuit hoog\nP0200|Injector circuit storing\nP0217|Motor oververhit\nP0219|Motor overtoeren\nP0220|Gasklep-/pedaalpositiesensor B circuit storing\nP0221|Gasklep-/pedaalpositiesensor B bereik/prestatie\nP0222|Gasklep-/pedaalpositiesensor B circuit laag\nP0223|Gasklep-/pedaalpositiesensor B circuit hoog\nP0230|Brandstofpomp primair circuit storing\nP0234|Turbo/compressor overboost\nP0235|Turbodruksensor A circuit storing\nP0236|Turbodruksensor A bereik/prestatie\nP0237|Turbodruksensor A circuit laag\nP0238|Turbodruksensor A circuit hoog\nP0243|Turbo wastegate solenoïde A storing\nP0245|Turbo wastegate solenoïde A laag\nP0246|Turbo wastegate solenoïde A hoog\nP0299|Turbo/compressor te weinig druk (underboost)\nP0300|Willekeurige/meerdere cilinders misfire gedetecteerd\nP0313|Misfire gedetecteerd bij lage brandstofstand\nP0314|Misfire enkele cilinder (niet gespecificeerd)\nP0320|Toerentalsignaal ontsteking/verdeler circuit\nP0325|Klopsensor 1 circuit storing (bank 1)\nP0326|Klopsensor 1 bereik/prestatie\nP0327|Klopsensor 1 circuit laag\nP0328|Klopsensor 1 circuit hoog\nP0330|Klopsensor 2 circuit storing (bank 2)\nP0332|Klopsensor 2 circuit laag\nP0333|Klopsensor 2 circuit hoog\nP0335|Krukaspositiesensor A circuit storing\nP0336|Krukaspositiesensor A bereik/prestatie\nP0337|Krukaspositiesensor A circuit laag\nP0338|Krukaspositiesensor A circuit hoog\nP0339|Krukaspositiesensor A intermitterend\nP0340|Nokkenaspositiesensor A circuit storing (bank 1)\nP0341|Nokkenaspositiesensor A bereik/prestatie (bank 1)\nP0342|Nokkenaspositiesensor A circuit laag (bank 1)\nP0343|Nokkenaspositiesensor A circuit hoog (bank 1)\nP0344|Nokkenaspositiesensor A intermitterend (bank 1)\nP0345|Nokkenaspositiesensor A circuit storing (bank 2)\nP0380|Gloeibougie/verwarming circuit A storing\nP0381|Gloeibougie-indicatielamp circuit\nP0400|Uitlaatgasrecirculatie (EGR) doorstroming storing\nP0401|EGR doorstroming onvoldoende\nP0402|EGR doorstroming te groot\nP0403|EGR regelcircuit storing\nP0404|EGR regelcircuit bereik/prestatie\nP0405|EGR sensor A circuit laag\nP0406|EGR sensor A circuit hoog\nP0410|Secundaire luchtinjectie systeem storing\nP0411|Secundaire luchtinjectie onjuiste doorstroming\nP0420|Katalysator rendement onder drempel bank 1\nP0421|Opwarmkatalysator rendement onder drempel bank 1\nP0430|Katalysator rendement onder drempel bank 2\nP0440|Dampopvangsysteem (EVAP) storing\nP0441|EVAP onjuiste spoelstroom\nP0442|EVAP klein lek gedetecteerd\nP0443|EVAP spoelklep regelcircuit\nP0446|EVAP ontluchtingsregeling circuit\nP0449|EVAP ontluchtingsklep/solenoïde circuit\nP0451|EVAP druksensor bereik/prestatie\nP0452|EVAP druksensor laag\nP0453|EVAP druksensor hoog\nP0455|EVAP groot lek gedetecteerd\nP0456|EVAP zeer klein lek gedetecteerd\nP0457|EVAP lek gedetecteerd (tankdop los of afwezig)\nP0460|Brandstofniveausensor circuit storing\nP0461|Brandstofniveausensor bereik/prestatie\nP0462|Brandstofniveausensor circuit laag\nP0463|Brandstofniveausensor circuit hoog\nP0470|Uitlaatgasdruksensor storing\nP0480|Koelventilator 1 regelcircuit\nP0481|Koelventilator 2 regelcircuit\nP0496|EVAP hoge spoelstroom\nP0500|Voertuigsnelheidssensor A storing\nP0501|Voertuigsnelheidssensor A bereik/prestatie\nP0505|Stationair regelsysteem storing\nP0506|Stationair toerental lager dan verwacht\nP0507|Stationair toerental hoger dan verwacht\nP0520|Oliedruksensor/-schakelaar circuit\nP0521|Oliedruksensor bereik/prestatie\nP0522|Oliedruksensor circuit laag\nP0523|Oliedruksensor circuit hoog\nP0530|Airco koudemiddeldruksensor circuit\nP0560|Systeemspanning storing\nP0562|Systeemspanning te laag\nP0563|Systeemspanning te hoog\nP0571|Remlichtschakelaar A circuit\nP0600|Seriële communicatieverbinding storing\nP0601|Interne regelmodule: geheugen checksumfout\nP0602|Regelmodule: programmeerfout\nP0603|Interne regelmodule: KAM-geheugenfout\nP0604|Interne regelmodule: RAM-fout\nP0605|Interne regelmodule: ROM-fout\nP0606|Regelmodule: processorfout\nP0607|Regelmodule prestatie\nP0620|Dynamo (generator) regelcircuit\nP0627|Brandstofpomp regelcircuit open\nP0630|VIN niet geprogrammeerd of onjuist (ECM/PCM)\nP0641|Sensor-referentiespanning A circuit open\nP0650|Storingslamp (MIL) regelcircuit\nP0651|Sensor-referentiespanning B circuit open\nP0670|Gloeibougiemodule regelcircuit\nP0685|Hoofdrelais (ECM/PCM-voeding) regelcircuit open\nP0700|Transmissieregelsysteem storing (lees de codes van de transmissiemodule)\nP0705|Keuzehendelstandsensor (PRNDL) circuit\nP0710|Transmissievloeistoftemperatuursensor circuit\nP0715|Ingaand toerental / turbinesensor circuit\nP0720|Uitgaand toerentalsensor circuit\nP0730|Onjuiste overbrengingsverhouding\nP0740|Koppelomvormer lock-up koppeling circuit\nP0741|Koppelomvormer lock-up koppeling prestatie / blijft open\nP0750|Schakelsolenoïde A storing\nP0755|Schakelsolenoïde B storing\nP0760|Schakelsolenoïde C storing\nP0765|Schakelsolenoïde D storing\nP0770|Schakelsolenoïde E storing\nP0780|Schakelstoring\nP0841|Transmissievloeistofdruksensor bereik/prestatie\nP0850|Park/neutraalschakelaar ingangscircuit\nP2002|Roetfilter (DPF) rendement onder drempel bank 1\nP2004|Inlaatspruitstuk wervelkleppen vast open bank 1\nP2008|Inlaatspruitstuk wervelkleppen regelcircuit open bank 1\nP2015|Inlaatspruitstuk wervelklep positiesensor bereik/prestatie bank 1\nP2096|Na-kat brandstoftrim te arm bank 1\nP2097|Na-kat brandstoftrim te rijk bank 1\nP2100|Gasklepactuator motor circuit open\nP2101|Gasklepactuator motor bereik/prestatie\nP2110|Gasklepactuator: geforceerde toerentalbegrenzing (noodloop)\nP2111|Gasklepactuator vast open\nP2112|Gasklepactuator vast dicht\nP2119|Gasklephuis bereik/prestatie\nP2122|Gaspedaalsensor D circuit laag\nP2123|Gaspedaalsensor D circuit hoog\nP2127|Gaspedaalsensor E circuit laag\nP2128|Gaspedaalsensor E circuit hoog\nP2135|Gasklep-/pedaalsensor A/B spanningscorrelatie\nP2138|Gaspedaalsensor D/E spanningscorrelatie\nP2177|Mengsel te arm buiten stationair bank 1\nP2178|Mengsel te rijk buiten stationair bank 1\nP2187|Mengsel te arm bij stationair bank 1\nP2188|Mengsel te rijk bij stationair bank 1\nP2195|O2-sensor signaal blijft arm B1S1\nP2196|O2-sensor signaal blijft rijk B1S1\nP20EE|SCR NOx-katalysator rendement onder drempel bank 1\nP2263|Turbo/compressor drukregeling prestatie\nP2279|Inlaatluchtsysteem lek (valse lucht)\nP242F|Roetfilter (DPF) beperking – asophoping\nP2452|Roetfilter (DPF) druksensor A circuit\nP2453|Roetfilter (DPF) druksensor A bereik/prestatie\nP2458|Roetfilter (DPF) regeneratieduur\nP2463|Roetfilter (DPF) beperking – roetophoping\nP2563|Turbodruk regelpositiesensor bereik/prestatie\nU0001|Hoge snelheid CAN-communicatiebus storing\nU0073|Regelmodule communicatiebus A uit (bus off)\nU0100|Communicatie verloren met motorregeling (ECM/PCM)\nU0101|Communicatie verloren met transmissieregeling (TCM)\nU0121|Communicatie verloren met ABS-module\nU0140|Communicatie verloren met carrosseriemodule (BCM)\nU0151|Communicatie verloren met airbagmodule\nU0155|Communicatie verloren met instrumentenpaneel\nU0401|Ongeldige gegevens ontvangen van ECM/PCM\n
+\r\n   HEX: 
+\r\nNog niet gekoppeld aan een auto: verbind en klik op 'Koppel aan verbonden auto'.
+\rELM327 v1.5 (demo)
+      P1234;Mijn omschrijving
+     Tussen codes zit een langere pauze (±4 s). De reeks herhaalt zich.
+     Voorbeeld: 3× knipperen – pauze – 2× knipperen = code 32.
+    {{ "did": {0}, "naam": {1}, "formaat": {2} }}
+   (bestand: 
+   Bluetooth-adapter: koppel hem eerst in Windows (Instellingen > Bluetooth, pincode meestal 1234 of 0000).
+   Werkt de poort niet? Installeer de driver van de chip (CH340/CH341, FTDI of CP210x).
+   Windows maakt dan twee COM-poorten aan; gebruik de 'uitgaande'. Weet je niet welke, probeer beide.
+   in plaats van pin 20. Niet elk verloopstuk verbindt pin 17 door: controleer dat.
+   • Geen storing: snel en gelijkmatig knipperen (±2× per seconde), steeds door.
+   • Storing: eerst de tientallen, korte pauze (±1,5 s), dan de eenheden.
+   ●  opname loopt
+  ! Let op: deze instelling kan het uitlezen in de andere tabbladen verstoren. Verbind opnieuw om alles te herstellen.
+  "adressering": {0},
+  "codeWeergave": {0},
+  "dids": [
+  "foutcodes": {
+  "kwpLezen": {0},
+  "kwpWissen": {0},
+  "modules": {
+  "naam": {0},
+  "omschrijving": {0},
+  "scanTot": {0},
+  "scanVan": {0},
+  "udsWissen": {0},
+  "vinBegin": [{0}
+  (handmatig ingevoerd)
+  Het token wordt versleuteld opgeslagen en is alleen bruikbaar voor jouw Windows-account op deze pc.
+  alleen voor deze repository, met rechten 'Contents: Read-only'. Plak het in het tokenvak en klik 'Token opslaan'.
+  vervangen en opnieuw gestart. Je auto's, geschiedenis, instellingen en profielen blijven staan; van de garage wordt
+  vooraf een reservekopie gemaakt (garage-voor-update-<versie>.json in %APPDATA%\\OBD2Scanner).
+  wat de adapter precies terugstuurt.
+  zet het dan bijvoorbeeld in Documenten of op het bureaublad.
+  • de status van alle readiness-monitors (keuringsgereedheid)\n\n
+  • freeze-frame gegevens\n
+  • opgeslagen en wachtende foutcodes\n
+ (met CSV-opname)
+ + group : 
+ : v.ProtocolName)}   •   
+ foutcode
+ ms. Ontvangen: 
+!! Verbinding verbroken: 
+'naam' ontbreekt
+'{0}' en de hele geschiedenis ervan verwijderen?\n\n(Er blijft één reservekopie van het vorige bestand bewaard: garage.json.bak.)
+'{0}' opgeslagen.
+(automatisch)
+(er wordt eerst een reservekopie van de garage gemaakt). Het programma start daarna opnieuw.
+(geen COM-poorten gevonden)
+(leeg antwoord)
+(niet beschikbaar – gebruik 'VIN decoderen…')
+(niet beschikbaar)
+(niet gelezen)
+).Trim()}
+)}\r\nTEKST: {Ascii(p)}
+)} (zie werkplaatsinformatie van het merk)
+)} in afwachting, {list.Count(d => d.Kind == 
+)} opgeslagen, {list.Count(d => d.Kind == 
+)} permanent
+)} {text.Replace(
+*.json
++12 V accu (KL30)
++12 V contact (KL15)
+, VinPrefixes.Select(Q))}],
+, p.Select(x => x.ToString(
+--na-update
+--test-swap
+.update-test
+1. Contact AAN en wacht ±20 seconden.
+1. Contact AAN, zet het display op de totale kilometerstand (ODO, niet TRIP).
+1. Contact UIT.
+1. Draai de dop van de ronde stekker in de motorruimte, zet je 20→16-verloopstuk erop en steek de adapter erin.
+1. Laat de draad TC–CG zitten en zet het contact AAN.
+1. Sleutel op stand 0 (contact uit).
+1. Steek de adapter in de OBD-poort (meestal onder het dashboard aan bestuurderszijde).
+2. Contact AAN (of motor draaien).
+2. Contact UIT.
+2. Houd de resetknop van de dagteller (links in het instrumentenpaneel) ingedrukt en draai de sleutel naar stand 1.
+2. Trap het rempedaal minstens 8× in binnen 5 seconden.
+2. Verbind pin 13 (TC) met pin 4 (CG) – zie de tekening rechts.
+2. Verbind pin 13 (TC) met pin 4 (CG).
+2. Zet het contact AAN (motor mag ook draaien).
+27 beveiligingstoegang) vragen eerst om bevestiging. Gebruik ze alleen als je precies weet wat ze doen 
+3. Blijf ±5 s drukken tot 'OIL SERVICE' of 'INSPECTION' verschijnt met 'RESET' of 'RE'.
+3. Contact AAN (motor niet starten).
+3. Het airbaglampje knippert de code(s), op dezelfde manier als bij ABS.
+3. Het lampje toont nu het 'geen storing'-patroon. Contact UIT en draad verwijderen.
+3. Houd de knop van de dagteller ingedrukt en zet het contact AAN.
+3. Klik rechts op 'Protocol: ISO 9141-2' en daarna bovenaan op Verbinden.
+3. USB-adapter: sluit aan op de laptop. Windows maakt een COM-poort aan (bv. 'USB-SERIAL CH340' of 'FTDI').
+4. Blijf drukken tot het lampje uit is / de teller op nul springt.
+4. Contact AAN: het ABS-lampje moet na een paar seconden uit gaan. Komt de code terug, dan is de storing er nog.
+4. Kies de poort, laat baudrate en protocol op 'Automatisch' staan en klik op Verbinden.
+4. Laat los en druk binnen 5 s opnieuw ±5 s in tot 'RESET' knippert.
+4. Lukt het niet? Probeer protocol 'Automatisch', en daarna 4 en 5 (KWP).
+4. Na een paar seconden knippert het ABS-lampje (bij VSC mogelijk ook het VSC-/sliplampje).
+5. Druk nog een keer kort in terwijl het knippert: de teller wordt gereset.
+5. Nog steeds geen antwoord? Bij sommige motorregelingen loopt de motorlijn via pin 17 (TxD II)
+5. Vul de code rechts in en klik op Opzoeken.
+6776543DSC MK60
+: fout – 
+: gereed.
+ABS (Ford)
+ABS / ESP (Hyundai/Kia)
+ABS / VSC
+ABS / VSC (Toyota/Lexus)
+ABS / VSC UITLEZEN
+ABS / remmen
+ABS, VSC EN AIRBAG UITLEZEN BIJ TOYOTA/LEXUS (±1998–2005) – ZONDER SCANNER
+ABS-CODES WISSEN
+ABS/ASC/DSC, airbag, instrumentenpaneel (IKE), automaat (EGS), klimaat, lichtmodule, ...: die praten alleen DS2.
+AIRBAG (SRS) UITLEZEN
+ALLE MODULES
+AUTO, 
+AUTO, ISO 15765-4 (CAN 11/500)
+Absolute EVAP dampdruk
+Absolute belasting
+Absolute gasklepstand B
+Absolute gasklepstand C
+Accu: 
+Accu: –
+Accuspanning te laag of te hoog (laadsysteem / accu controleren)
+Achteruitversnelling: onjuiste overbrengingsverhouding
+Adapter automatisch gevonden op 
+Adapter gevonden ({0}), maar de auto antwoordt niet ({1}).\n\n
+Adapter resetten...
+Adapter zoeken op {0} @ {1} baud...
+Adapter-ID
+Adapter: 
+Adapter: –
+Adres {0} ({1} gevonden)
+Afstand gereden met MIL aan
+Afstand sinds wissen codes
+Airbag (ACSM/MRS)
+Airbag (Ford)
+Airbag (Hyundai/Kia)
+Airbag (SRS)
+Airbag (Toyota/Lexus)
+Airbag (VW-groep)
+Airbagcodes wissen kan niet met alleen een draadje: na herstel gaat de code soms vanzelf weg,
+Airco-koudemiddel
+Al het adapterverkeer tonen
+Alfa Romeo
+Alle modules
+Alles staat alleen op deze pc, in %APPDATA%\\OBD2Scanner\\
+Aston Martin
+Audi (quattro GmbH)
+Auto niet herkend (geen VIN). Koppel hem in 'Mijn auto's' om hem de volgende keer te herkennen.
+Auto's worden automatisch opgeslagen bij het verbinden (herkend aan het VIN, of zonder VIN aan protocol en kalibratie-ID). 
+Automaat (EGS)
+Automatisch controleren bij opstarten (max. 1× per dag)
+Automatisch zoeken (alle poorten)
+BMW (ronde 20-polige stekker, ±1987–2000)
+BMW / Mini (D-CAN, ±2007–2017)
+BMW E-serie vanaf 2007, F-serie en Mini R5x/F5x. Modules via gateway 6F1 met extended addressing. 
+BMW M
+BMW MET RONDE 20-POLIGE DIAGNOSESTEKKER (bv. E39 tot ±2000, E38, E36, E34)
+BMW i
+BUS INIT
+Barometrische druk
+Baudrate:
+Bekende auto herkend: {0}
+Bekende modules: {0}   •   Eerst gezien: {1}
+België
+Benzine (vonkontsteking)
+Berekende motorbelasting
+Betekenis (indicatief)
+Bi-fuel CNG
+Bi-fuel LPG
+Bi-fuel benzine
+Bi-fuel benzine/elektrisch
+Bi-fuel diesel
+Bi-fuel elektrisch
+Bi-fuel ethanol
+Bi-fuel methanol
+Bi-fuel propaan
+Bij deze auto's praten ABS en airbag niet via de gewone OBD-2-taal. Je leest ze uit met knippercodes:
+Bij oudere auto's (zoals Toyota/Lexus van vóór ±2005) lees je ABS en airbag uit met knippercodes: 
+Bijgewerkt naar versie {0}.
+Bijgewerkt naar versie {0}. Je gegevens zijn bewaard gebleven.
+Bobine (ontstekingsspoel) {0} primair/secundair circuit storing
+Brandstof- en luchtmeting
+Brandstof- en luchtmeting (injectorcircuit)
+Brandstof/lucht-meting en emissie-hulpregeling
+Brandstofraildruk (absoluut)
+Brandstofraildruk (diesel/direct)
+Brandstofraildruk (t.o.v. vacuüm)
+Brede rij boven: pin 1–8, onder: 9–16. De nummers staan vaak
+Breedband O2-sensor {0} lambda (spanningstype)
+Breedband O2-sensor {0} lambda (stroomtype)
+CAN ERROR
+CSV-bestand (*.csv)|*.csv
+Carrosseriemodule (Ford)
+Cilinder {0} bijdrage/balans storing
+Citroën
+Code {0}
+Code {0}: niet in de lijst. Controleer het werkplaatshandboek van jouw model.
+Code {0}: {1}
+Code:
+Controleer of de adapter is aangesloten/gekoppeld en of geen ander programma de poort gebruikt.
+Controleren mislukt: 
+Controleren…
+Cyclus: {0} ms  –  {1} waarden/s
+DEMO-CAL-0815
+DID lezen
+DID moet 4 hex-tekens zijn, bv. F190.
+DID:
+Daarvoor heb je een USB-kabel met FTDI-chip nodig (vaak 'K+DCAN-kabel' genoemd) en BMW-specifieke software.
+Dampopvang (EVAP)
+Dat is een beperking van de adapter, niet van deze app.
+Datum: 
+De adapter meldt herhaaldelijk 'CAN ERROR'. Staat het contact aan en is dit een CAN-auto?
+De app stuurt zelf niets naar internet. De NHTSA-decoder is het meest compleet voor auto's voor de Amerikaanse markt; 
+De auto heeft het wissen niet bevestigd.\n\nVeel auto's weigeren dit als de motor draait. 
+De doorverbinding hangt af van je verloopstuk. Pin 14 is altijd +12 V: niet kortsluiten.
+De foutcodes zijn gewist.\n\nTip: start de motor en controleer of het storingslampje uit blijft.
+De module gaf geen identificatiegegevens terug.
+De release {0} bevat geen {1}.
+De seriële poort is gesloten.
+De update is niet gelukt; de huidige versie blijft gewoon werken.\n\n
+De verbonden auto is nu gekoppeld aan '{0}'. Toch koppelen aan '{1}'?
+Demo (zonder auto)
+Demo-auto (simulator)
+Demo-modus (gesimuleerde auto)
+Demo-modus: vink 'Demo' aan om alles uit te proberen zonder auto.
+Deze BMW's hebben een ronde stekker in de motorruimte. De regelmodules praten daar BMW's eigen taal 'DS2'.
+Deze adapter ondersteunt geen 'extended addressing' (ATCEA). Dat is nodig voor BMW/Mini.\n\n
+Deze functie werkt alleen bij auto's met CAN-diagnose (11 bit).\n\n
+Diesel (compressieontsteking)
+Dit VIN hoort al bij '{0}'.
+Dit wist in de motorregeling:\n
+Download de nieuwe versie handmatig; de releasepagina wordt geopend.
+Downloaden mislukt (HTTP {0}).
+ECM -EngineControl
+EGR / VVT-systeem
+EGR-afwijking
+ELM327 v1.5 (demo)
+EMD+
+EOBD (Euro 6)
+EOBD (Europa)
+EOBD en OBD
+EOBD en OBD-II
+EOBD, OBD en OBD-II
+EVAP dampdruk
+Een ELM327 of OBDLink kan geen DS2 spreken: de chip ondersteunt die snelheid en dataformaat niet.
+Eerst protocol {0} proberen (laatst gebruikt bij {1}).
+Eigen codes toevoegen of verbeteren: maak naast de .exe een bestand 'toyota_knippercodes.csv' met
+Er is een nieuwe versie: {0} (je hebt {1}).\n\n{2}\n\n
+Er is een onverwachte fout opgetreden:\n\n
+Er is nog geen VIN bekend. Verbind met de auto of gebruik 'VIN decoderen…'.
+Exporteren…
+Fabia II
+Fabia III
+Fabrikantcode – omschrijving toevoegen in het profiel ('foutcodes')
+Fabrikantspecifiek uitlezen (UDS service 22)
+Fabrikantspecifieke code{0}
+Ford (Duitsland)
+Ford (Spanje)
+Foutcodes gelezen: 
+Foutcodes gewist (mode 04 bevestigd).
+Foutcodes lezen
+Foutcodes lezen: 
+Foutcodes opnieuw lezen
+Foutcodes van modules lezen
+Foutcodes wissen
+Foutcodes wissen in module {0}?\n\n
+Foutcodes wissen…
+Foutcodes: 
+Freeze frame (momentopname van de motor toen de storing ontstond)
+Freeze frame lezen
+Freeze frame – vastgelegd bij foutcode {0} ({1})
+Freeze frame: geen gegevens opgeslagen
+GEEN ANTWOORD
+Garage (*.json)|*.json
+Garage kon niet worden geladen: 
+Garage opslaan mislukt: 
+Gaspedaalstand D
+Gaspedaalstand E
+Gaspedaalstand F
+Gateway (VW-groep)
+Gebruik een OBDLink (SX/MX+/EX) of vLinker; goedkope ELM327-klonen kunnen dit meestal niet.
+Gedownload bestand afgekeurd: 
+Geef de auto een naam, bv. 'Lexus GS430' of 'BMW E39 528i'. De rest vul je daarna in.
+Geen ELM327-adapter gevonden op {0}.\n\n
+Geen OBD-norm
+Geen antwoord van de adapter binnen 
+Geen antwoord: 
+Geen foutcodes
+Geen foutcodes gevonden.
+Geen geldig VIN (17 tekens verwacht, {0} gevonden).
+Geen geldig VIN (bevat ongeldige tekens; I, O en Q komen niet voor).
+Geen regelmodules gevonden.
+Geen verbinding met GitHub (internet?).
+Generiek (CAN 11-bit)
+Generieke OBD-2 (wat elke auto sinds ±2001 benzine / ±2004 diesel moet ondersteunen) biedt:
+Gevraagd koppel (bestuurder)
+Gevraagde EGR
+Gevraagde gasklepactuator
+Gevraagde lambda
+Gevraagde verdampingsspoeling (EVAP)
+Geweigerd door ECU: {0} (NRC {1})
+Geweigerd: 
+GitHub weigert tijdelijk (te veel verzoeken). Probeer het later nog eens.
+GitHub-repository:
+Gloeibougie cilinder {0} circuit storing
+Golf 8
+Golf IV / Bora
+Golf V / Jetta
+Golf VI
+Golf VII
+Grafiekvlak te klein – maak het venster of het grafiekdeel groter.
+HD EOBD-I
+HD EOBD-I N
+HD EOBD-II
+HD EOBD-II N
+HD OBD
+HD OBD-C
+HEX:   {0}
+HH:mm:ss.fff
+Header (bv. 7E0):
+Het VIN wordt naar het klembord gekopieerd en de gratis VIN-decoder van de Amerikaanse NHTSA wordt in je browser geopend. 
+Het commando '{0}' kan iets in de auto of de adapter wijzigen (wissen, schrijven, resetten of een routine starten).\n\n
+Het programma staat in een map waarin het zichzelf niet mag vervangen (bijvoorbeeld Program Files).\n\n
+Het token wordt door GitHub geweigerd (verlopen of ongeldig).
+Honda (VK)
+Honda (VS)
+Hulp-emissieregeling
+Hybride / 3e aandrijfmodule
+Hybride aandrijving
+Hybride accu resterende levensduur
+Hybride benzine
+Hybride diesel
+Hybride elektrisch
+Hybride ethanol
+Hybride gemengd
+Hybride regeneratief
+Hybride-systeem
+Hyundai (Tsjechië)
+ISO 14230-4 KWP (5 baud init)
+ISO 14230-4 KWP (fast init)
+ISO 15765-4 CAN (11 bit, 250 kbaud)
+ISO 15765-4 CAN (11 bit, 500 kbaud)
+ISO 15765-4 CAN (29 bit, 250 kbaud)
+ISO 15765-4 CAN (29 bit, 500 kbaud)
+ISO 9141-2 (5 baud init)
+Ibiza IV
+Identificatie (KWP 1A 80)
+Importeren mislukt: 
+Importeren…
+In afwachting
+In deze map staan de profielen als JSON-bestanden. Je kunt ze met Kladblok aanpassen of een kopie maken voor een ander merk:\n\n
+Injector cilinder {0} circuit hoog
+Injector cilinder {0} circuit laag
+Injector circuit storing / open – cilinder {0}
+Inlaatspruitstukdruk (MAP)
+Instellingen aanpassen (codering, adaptaties, service-reset, injectorcodes, DPF-regeneratie) is merkspecifiek
+Instrumentenpaneel (Ford)
+Instrumentenpaneel (KOMBI)
+Instrumentenpaneel (Toyota/Lexus)
+Instrumentenpaneel (VW-groep)
+Interval (ms):
+Invullen uit VIN
+Is '{0}' de auto waarmee je nu verbonden bent?
+Is de oorzaak niet opgelost, dan komt de storing terug. Permanente codes kun je niet wissen; 
+Italië
+JOBD (Japan)
+JOBD en EOBD
+JOBD en OBD-II
+JOBD, EOBD en OBD-II
+Je hebt de nieuwste versie ({0}).
+Jouw auto gebruikt: {0}.\n\n
+Junction box (JBE)
+Kalibratie-ID
+Kan de profielenmap niet openen: 
+Kan {0} niet openen: {1}\n\n
+Katalysatortemperatuur B1S1
+Katalysatortemperatuur B1S2
+Katalysatortemperatuur B2S1
+Katalysatortemperatuur B2S2
+Keuringsgereedheid (readiness-monitors)
+Kia (Slowakije)
+Kies eerst een COM-poort. Geen poort in de lijst? Sluit de adapter aan of koppel hem via Bluetooth en klik op ↻.
+Kies eerst links de auto waarmee je verbonden bent.
+Kies links een auto.
+Klik daarna op 'Herladen'.\n\nMap: 
+Klik eerst in de lijst op een regel van de module die je wilt wissen.
+Klik eerst in de lijst op een regel van een module.
+Klimaatregeling (IHKA)
+Km-stand
+Knippercode opzoeken
+Koppel aan verbonden auto
+Korte termijn brandstoftrim bank 1
+Korte termijn brandstoftrim bank 2
+Kortsluiting in circuit gordelspanner bestuurder
+Kortsluiting in circuit gordelspanner passagier
+Kortsluiting in circuit van ABS-magneetklepcircuitrelais
+Kortsluiting in circuit van ABS-pompmotorrelais
+Kortsluiting in ontstekercircuit airbag bestuurder
+Kortsluiting in ontstekercircuit airbag passagier
+Kortsluiting naar massa in ontstekerscircuit (squib) of frontale airbagsensor
+Kortsluiting naar plus in ontstekerscircuit (squib) of frontale airbagsensor
+LET OP – airbagsysteem: wis alleen als de oorzaak is verholpen. Gaat het airbaglampje daarna niet uit, 
+LET OP: de pinbezetting en procedures zijn gebaseerd op algemene BMW-gegevens en kunnen per model en bouwjaar
+LET OP: deze procedures en codes zijn gebaseerd op algemene Toyota/Lexus-gegevens uit die periode en
+LIVE DATA
+Laatst gezien
+Land Rover
+Lange termijn brandstoftrim bank 1
+Lange termijn brandstoftrim bank 2
+Leeg header-veld = standaard OBD-adres. F190 = VIN bij veel merken (VAG, BMW, Volvo, …). Alleen lezen; schrijven gebeurt niet via dit venster.
+Lees eerst de foutcodes van deze module.
+Lees en wis je gewoon met deze app (tabblad Foutcodes): dat gaat wél via OBD-2.
+Leesmethode niet herkend (
+Leon II
+Leon III
+Let op: commando's die iets in de auto wijzigen (bv. 04 wissen, 2E schrijven, 31 routines, 11 ECU-reset, 
+Lexus / Toyota (±1998–2005)
+Live data
+Live data gestart: {0} parameters
+Live data gestopt.
+Live data gestopt: 
+Looptijd sinds motorstart
+Luchtmassa (MAF)
+Lukt dat, dan werken de tabbladen Overzicht, Foutcodes en Live data gewoon voor de motor.
+MOTORSTORINGSLAMPJE (CHECK ENGINE)
+Maak eerst verbinding met de adapter.
+Manu2000W/obd2-scanner
+Massa (KL31)
+Meet nooit met een multimeter of testlampje aan een airbag of gordelspanner.
+Mercedes-Benz
+Merk / model
+Mijn auto's
+Misfire (overslaan)
+Misfire (overslaan) gedetecteerd cilinder {0}
+Module wissen
+Module {0}: foutcodes gewist.
+Module {0}: {1}
+Module-info
+Module-info lezen
+Module-info {0}: 
+Module-info…
+Modules gevonden ({0}): {1}
+Modules zoeken
+Modules zoeken + lezen
+Motor (DME)
+Motor (ECM)
+Motor 2 (DME2)
+Motor – gewist
+Motorregeling #2
+Motorregeling (ECM/PCM)
+NMHC-katalysator
+NO DATA
+NOx/SCR-nabehandeling
+Na het wissen van foutcodes staan alle monitors weer op 'niet gereed' totdat de auto een aantal ritten 
+Naamloze auto
+Naar OBD-2-pin
+Niet beschikbaar
+Niet ondersteund (NRC {0})
+Niet verbonden
+Nieuwe auto
+Nieuwe auto opgeslagen in 'Mijn auto's': {0}
+Nieuwe auto…
+Nieuwe versie beschikbaar: {0}
+Nissan (Spanje)
+Nissan (VK)
+Nodig: een stukje draad of een paperclip. Haal eerst de OBD-adapter uit de stekker.
+Nog geen auto's – verbind met een auto of klik op 'Nieuwe auto…'
+Nog geen modules gezocht. Klik op 'Modules zoeken + lezen'.
+Nog niet gelezen
+Notities:
+Nu bijwerken? Alleen het programma wordt vervangen; je auto's, geschiedenis, instellingen en profielen blijven bewaard 
+Nu controleren
+O2-sensor
+O2-sensor {0} spanning
+O2-sensor {0}: {1}
+O2-sensorverwarming
+OBD (EPA, VS)
+OBD en OBD-II
+OBD-2 DIAGNOSERAPPORT
+OBD-2 Scanner
+OBD-I
+OBD-II (CARB, VS)
+OBD-norm
+OBD-stekker in de auto (DLC3), vooraanzicht
+OBD2Scanner-Updater
+OBDBr-1 (Brazilië)
+OBDBr-2 (Brazilië)
+OBDII to RS232 Interpreter (demo)
+ONDERHOUDSLAMPJE ('MAINT REQD') RESETTEN
+Octavia II
+Octavia III
+Octavia IV
+Onbekend merk
+Onbekende auto – koppel hem in het tabblad 'Mijn auto's'
+Onbekende code (geen omschrijving in database)
+Onbekende module
+Onderbreking in circuit frontale airbagsensor
+Onderbreking in circuit gordelspanner bestuurder
+Onderbreking in circuit gordelspanner passagier
+Onderbreking in circuit van ABS-magneetklepcircuitrelais
+Onderbreking in circuit van ABS-pompmotorrelais
+Onderbreking in circuit wielsnelheidssensor (linksvoor of rechtsachter)
+Onderbreking in circuit wielsnelheidssensor (rechtsvoor of linksachter)
+Onderbreking in ontstekercircuit airbag bestuurder (vaak klokveer/spiraalkabel in stuur)
+Onderbreking in ontstekercircuit airbag passagier
+Onderbreking in remlichtschakelaarcircuit
+Onderbreking/kortsluiting magneetklep linksachter
+Onderbreking/kortsluiting magneetklep linksvoor
+Onderbreking/kortsluiting magneetklep rechtsachter
+Onderbreking/kortsluiting magneetklep rechtsvoor
+Ondersteunde PID's
+Ondersteunde parameters opvragen...
+Online opzoeken
+Online opzoeken…
+Ontstekingssysteem of misfire
+Ontstekingstijdstip (vervroeging)
+Onverwacht antwoord van GitHub.
+Op geen enkele COM-poort is een ELM327-adapter gevonden.\n\n
+Opgeslagen = bevestigde storing (lampje aan).  In afwachting = 1× gezien, nog niet bevestigd.  
+Opgeslagen: 
+Opnemen naar CSV-bestand (Excel)
+Opslaan…
+Opwarmcycli sinds wissen codes
+Oudere auto's
+Overige componenten
+Overzicht lezen
+Overzicht vernieuwen
+Parkeersensoren (PDC)
+Passat (B6/B7)
+Passat (B8)
+Permanent = kan alleen door de auto zelf gewist worden.  Dubbelklik op een code om online te zoeken.
+Pijltje omhoog/omlaag = vorige commando's.\r\n
+Pin 13 = TC (diagnose)
+Pin 4 = CG (massa)
+Plak eerst het token in het vak.
+Plak het VIN daar (Ctrl+V) in het zoekveld.\n\n
+Polo V
+Polo VI
+Pompmotor blokkeert of onderbreking in massa van de pompmotor
+Poort:
+Poortenlijst vernieuwen
+Profiel automatisch gekozen op basis van VIN: {0}
+Profiel {0} overgeslagen: {1}
+Profiel:
+Profielenmap…
+Protocol ingesteld op ISO 9141-2. Klik op Verbinden.
+Protocol:
+Protocol: 
+Protocol: ISO 9141-2
+Protocol: {0}
+Protocol: –
+READINESS-MONITORS
+Rapport opslaan…
+Referentiekoppel motor
+Regelmodule #3 (vaak ABS/hybride)
+Regelmodule (OBD)
+Regelmodule (adres 
+Regelmodule en uitgangssignalen
+Regelmodules die op OBD antwoorden: {0}
+Regelmodules zoeken
+Relatieve gasklepstand
+Relatieve gaspedaalstand
+Remmen / ABS
+Remmen / ABS (VW-groep)
+Remmen / stabiliteit (DSC)
+Repository '{0}' niet gevonden. Is hij privé? Vul dan een token in, of maak de repository openbaar.
+Repository '{0}' of een release daarin niet gevonden (of het token heeft geen toegang).
+Reservekopie van de garage: 
+Roemenië
+Roetfilter (DPF)
+Ronde 20-polige stekker – belangrijkste pinnen
+RxD / L-lijn
+SAE J1850 PWM (41,6 kbaud) – Ford
+SAE J1850 VPW (10,4 kbaud) – GM
+SELECT Name FROM Win32_PnPEntity WHERE Name LIKE '%(COM%'
+SERVICE-INDICATOR RESETTEN (E39)
+SRS (airbag)
+Scirocco III
+Secundaire lucht
+Segoe UI
+Sensorrotor (getande ring) defect of verkeerde bandenmaat
+Service-interval reset (SIA)
+Sharan II
+Simulator gesloten.
+Snel: alleen bekende adressen
+Snelheid, stationair en ingangssignalen
+Snelle commando's
+Spanning regelmodule
+Status motorstoringslampje onbekend
+Storing circuit vertragingssensor (G-sensor)
+Storing in circuit van het SRS-waarschuwingslampje
+Storing in de airbag-regeleenheid (sensorunit)
+Storing vertragingssensor (G-sensor)
+Stuurkolomschakelaar (SZL)
+Superb II
+Superb III
+Tekstbestand (*.txt)|*.txt
+Terminal (ruwe ELM327 / OBD-commando's)
+Tesla (China)
+Tesla (Duitsland)
+Tiguan I
+Tiguan II
+Tijd met MIL aan
+Tijd sinds wissen codes
+Tips:\n• Kies de juiste COM-poort (bij Bluetooth zijn er vaak twee: probeer beide).\n
+Toegang / start (CAS)
+Toerentalsignaal (TD)
+Token (bij privé-repo):
+Token opslaan
+Token versleuteld opgeslagen.
+Toon ook niet-ondersteunde parameters
+Touareg I
+Touareg II
+Toyota (Canada)
+Toyota (Frankrijk)
+Toyota (Turkije)
+Toyota (VK)
+Toyota (VS)
+Toyota / Lexus
+Toyota / Lexus (CAN, ±2006+)
+Toyota en Lexus met CAN-diagnose. Oudere modellen (zoals de GS uit 2001): zie 'Oudere auto's'.
+Transmissie (ECT)
+Transmissie (TCM)
+Transmissieregeling (TCM)
+Tsjechië
+TxD / K-lijn (DS2, alle modules)
+TxD II (motorregeling, sommige modellen)
+Update beschikbaar
+Update controleren mislukt: 
+Update mislukt: 
+Update {0} downloaden… {1}%
+Updates  –  huidige versie {0}
+VEILIGHEID: accu los en minstens 90 seconden wachten voordat je aan airbag- of stuurstekkers komt.
+VERWIJDER NA AFLOOP ALTIJD DE DRAAD TUSSEN TC EN CG.
+VIN (chassisnummer)
+VIN decoderen
+VIN decoderen…
+VW, Audi, Seat, Skoda met UDS (MQB en nieuwer). Oudere VAG met TP2.0 wordt niet ondersteund.
+VW-groep (UDS, ±2012+)
+Veel motorregelingen uit die tijd (bv. Siemens MS41 bij de M52-zescilinder, Bosch ME7.2 bij de V8)
+Verbind 13 met 4 met een draadje. Pin 16 = +12 V: daar NIET aankomen.
+Verbinden met de auto (protocol zoeken, kan tot 15 s duren)...
+Verbinden mislukt
+Verbinden mislukt.
+Verbinden mislukt: 
+Verbinden via {0}
+Verbinding met de adapter is verbroken.
+Verbinding met de adapter is verbroken: 
+Verbinding met de adapter verloren: 
+Verbinding verbroken door gebruiker.
+Verbinding verbroken.
+Verbonden auto gekoppeld aan '{0}'.
+Verbonden auto is (nog) niet gekoppeld
+Verbonden: 
+Verbonden: {0}, {1}, {2} PID's ondersteund
+Verbreek eerst de huidige verbinding.
+Vereist een adapter die ATCEA ondersteunt (OBDLink, vLinker).
+Verenigd Koninkrijk
+Verenigde Staten
+Versienummer '{0}' van de release is niet te lezen.
+Versnelling {0}: onjuiste overbrengingsverhouding
+Verwarmde katalysator
+Verwijderen…
+Vink eerst één of meer parameters aan in de lijst links.
+Vink parameters aan en klik op Start. Vink 'Grafiek' aan om maximaal 4 waarden te plotten.
+Voer het chassisnummer (17 tekens) in. Je vindt het op het kentekenbewijs, onder de voorruit of in de deurstijl.
+Voertuig en adapter
+Voetruimtemodule / licht (FRM)
+Volkswagen Bedrijfswagens
+Voor alle merken met CAN-diagnose. Doorzoekt 700–7F7. Modulenamen zijn een indicatie.
+Voorbeelden:  ATRV (accuspanning)   ATDP (protocol)   010C (toerental)   0902 (VIN)   03 (foutcodes)\r\n
+WAT KAN WEL EN NIET
+WAT NIET KAN MET EEN ELM327 / OBDLINK
+WAT WEL KAN: DE MOTOR VIA GEWONE OBD-2
+WWH OBD
+Weet je zeker dat je de foutcodes wilt wissen?\n\n
+Weet je zeker dat je dit wilt versturen?
+Werkelijk motorkoppel
+Werkt alleen bij auto's met CAN-diagnose (meestal vanaf ±2008). Zoeken duurt ±1 minuut. Modulenamen zijn een indicatie: 
+Werkt dit niet, dan heeft jouw instrumentenpaneel een andere procedure: kijk in het instructieboekje.
+Werkt dit niet, kijk dan in het instructieboekje: de procedure verschilt soms per bouwjaar.
+Wielsnelheidssensor linksachter: signaalstoring
+Wielsnelheidssensor linksvoor: signaalstoring
+Wielsnelheidssensor rechtsachter: signaalstoring
+Wielsnelheidssensor rechtsvoor: signaalstoring
+Wissen foutcodes niet bevestigd door de auto.
+Wissen {0}: {1}
+Wissen: geselecteerde module…
+X-GitHub-Api-Version
+Zet de motor uit, het contact aan en probeer het opnieuw.
+Zet het contact AAN, maar laat de motor UIT staan.\n\n
+Zet het contact AAN, maar laat de motor UIT staan. Is de oorzaak niet opgelost, dan komt de code terug.
+Zoekt alle regelmodules (motor, automaat, ABS, airbag, instrumentenpaneel, …) en leest hun foutcodes via UDS, KWP2000 of OBD. 
+Zuid-Korea
+\\((COM\\d+)\\)
+adressen verschillen per merk. Oudere auto's (Toyota/Lexus, BMW met ronde stekker): zie het tabblad 'Oudere auto's'.
+afwijken. Meet bij twijfel na voordat je iets doorverbindt.
+algemene elektrische storing
+algemene weigering
+anders is Techstream of een garage nodig.
+antwoord volgt later
+application/octet-stream
+application/vnd.github+json
+baud=
+bericht ontbreekt
+beveiligingstoegang vereist
+bij Europese auto's geeft hij vaak alleen merk, model en motor.\n\nDoorgaan?
+circuit storing
+controlecijfer klopt
+controlecijfer klopt NIET
+controlegetal (SHA-256) klopt niet
+dan werkt de airbag mogelijk niet. Laat het dan nakijken.\n\n
+dd-MM-yyyy HH:mm
+demo=
+die verdwijnen pas als de auto zelf vaststelt dat de storing weg is.
+en vereist de juiste adressen en vaak beveiligingstoegang. Via 'Geavanceerd' kun je zulke commando's zelf sturen,
+fabrikantcode uit 
+foutcodes lezen en wissen, live data, freeze-frame, readiness en voertuiginformatie.
+garage-voor-update-{0}.json
+geen JSON-object
+geen Windows-programma
+geen activiteit
+geen data
+geen signaal
+geen token
+grootte klopt niet ({0} i.p.v. {1} bytes)
+heeft gemaakt. Bij een keuring of uitleesapparatuur kan dat als 'niet gereed' gezien worden.
+hoge spanning
+in afwachting
+interne fout van onderdeel
+je verbindt twee pinnen in de OBD-stekker en het waarschuwingslampje knippert de code.
+klein op de stekker gedrukt: controleer die even.
+kortsluiting naar massa
+kortsluiting naar massa of onderbreking
+kortsluiting naar plus
+kortsluiting naar plus of onderbreking
+lage spanning
+lampje aan
+maar alleen als je de juiste gegevens voor jouw auto hebt.
+mijn-autos-{0}.json
+modeljaar 
+niet aanwezig
+nu actief
+obd-live-{0}.csv
+obd-log
+obd-rapport
+onbekende reden
+onjuiste lengte/formaat
+poort=
+protocol=
+regels als   ABS;32;omschrijving   of   SRS;14;omschrijving
+service niet ondersteund
+service niet ondersteund in huidige sessie
+sha256:
+signaal ongeldig
+spanning buiten bereik
+spanning te hoog
+spanning te laag
+status {0}
+sub-functie niet ondersteund
+subtype {0}
+te klein
+tijd (s)
+trage reactie
+update-token.bin
+updateAuto=
+updateLastCheck=
+updateRepo=
+verstaan óók de gewone OBD-2-taal, ook bij Europese auto's zonder OBD-2-stekker in het interieur.
+verwarming circuit storing
+verzoek buiten bereik (DID onbekend)
+voor jouw auto: verkeerde waarden kunnen regelmodules ontregelen.
+voorwaarden niet correct
+weerstand te hoog
+weerstand te laag
+zet het protocol klaar voor de motor
+zie het tabblad 'Oudere auto's'.
+zijn indicatief. Controleer bij twijfel het werkplaatshandboek van jouw model.
+{0} (geen omschrijving in database)
+{0} (mode 01)
+{0} @ {1} baud
+{0} auto('s) geëxporteerd naar {1}
+{0} auto('s) toegevoegd, {1} bijgewerkt.
+{0} bekende module(s) van {1} – klik 'Foutcodes opnieuw lezen'
+{0} module(s) gevonden
+{0} module(s), {1} foutcode(s)
+{0}, NRC {1}
+{0}-{1}.txt
+}]\n\n{text}
+° v. BDP
+Škoda
+• "dids": gegevens die 'Module-info' leest\n• "vinBegin": begin van het chassisnummer voor automatische keuze\n\n
+• "modules": adres → naam\n• "foutcodes": code → omschrijving (bv. "480A14": "...")\n
+• 'Auto antwoordt niet': contact aan? Probeer een vast protocol (CAN 11 bit 500k voor de meeste auto's na 2008).
+• 'Foutcodes lezen' leest opgeslagen, wachtende en permanente codes van alle OBD-regelmodules.
+• 'Foutcodes wissen' wist codes, freeze-frame en readiness-status. Doe dit met contact aan, motor uit.
+• 'Geen ELM327-adapter gevonden': verkeerde poort, driver ontbreekt, of de adapter krijgt geen stroom.
+• 'Nu controleren' kijkt op GitHub of er een nieuwere versie is (internet nodig). Bij 'Ja' wordt alleen het programma
+• Alleen voor auto's met CAN-diagnose (meestal vanaf ±2008). Oudere auto's: tabblad 'Oudere auto's'.
+• Codes die met P1, P3, B, C of U(1/2) beginnen zijn vaak merkspecifiek.
+• Eigen omschrijvingen toevoegen: maak naast de .exe een bestand 'foutcodes.csv' met regels als
+• Goedkope klonen (vaak 'v2.1') zijn traag en ondersteunen soms niet alle protocollen. Kijk in het tabblad Log
+• Laat de baudrate op 'Automatisch' staan.\n• Controleer of het lampje van de adapter brandt (contact aan of motor draait).
+• Met 'Opnemen naar CSV' wordt alles opgeslagen; het bestand opent direct in Excel.
+• Privé-repository? Maak op GitHub een token: Settings > Developer settings > Personal access tokens > Fine-grained tokens,
+• Probeer eventueel een vast protocol i.p.v. 'Automatisch'.
+• Staat het contact aan (of draait de motor)?\n
+• Staat het programma in een beveiligde map (zoals Program Files), dan kan het zichzelf niet vervangen;
+• Vink in de tabel 'Grafiek' aan om een waarde te plotten (max. 4).
+• Vink parameters aan en klik Start. Hoe minder parameters, hoe sneller ze verversen.
+• Zit de stekker goed in de OBD-poort?\n
+• Zoekt alle regelmodules (ABS, airbag, automaat, …) en leest/wist hun foutcodes.
+■  Stop
+▶  Start
+⚠  Motorstoringslampje (MIL) AAN  –  {0} bevestigde foutcode(s)
+✓  Motorstoringslampje (MIL) UIT  –  {0} bevestigde foutcode(s)
+✓ gereed
+✓ token opgeslagen (versleuteld)
+✗ niet gereed

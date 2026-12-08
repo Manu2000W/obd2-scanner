@@ -13,13 +13,17 @@
     <AssemblyName>OBD2Scanner</AssemblyName>
     <RootNamespace>OBD2Scanner</RootNamespace>
     <ApplicationIcon>app.ico</ApplicationIcon>
-    <Version>1.3.0</Version>
+    <Version>1.4.0</Version>
     <Product>OBD-2 Scanner</Product>
     <Copyright>2026</Copyright>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <DebugType>none</DebugType>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
   </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="lang\en.txt" LogicalName="lang.en.txt" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
@@ -34,5 +38,7 @@
   </ItemGroup>
 
 </Project>
+
+
 
 
