@@ -28,10 +28,13 @@ $tabs.SelectedTab = (F 'pageModules'); Pump 300
 Wait (M 'ScanModulesAsync') 120000; Pump 300
 "Module-rijen: " + (F 'lvModules').Items.Count + "  " + (F 'lblModProgress').Text
 Shot "6-alle-modules.png"
-$tabs.SelectedTab = (F 'pageToyota'); Pump 300
+$tabs.SelectedTab = (F 'pageOlder'); Pump 300
+$toy = F 'pageToyota'; $toy.Parent.SelectedTab = $toy; Pump 300
 (F 'numBlink').Value = 32; M 'LookupBlink'; Pump 300
 "Knippercode: " + (F 'lblBlinkResult').Text
 Shot "7-lexus-toyota.png"
+$bmw = F 'pageBmw'; $bmw.Parent.SelectedTab = $bmw; Pump 300
+Shot "8-bmw.png"
 $tabs.SelectedTab = (F 'pageLive'); Pump 300
 $live = M 'ToggleLiveAsync'
 Pump 10000

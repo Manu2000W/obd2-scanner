@@ -42,7 +42,7 @@ namespace OBD2Scanner
         private CheckBox chkDemo;
         private ToolStripStatusLabel stState, stAdapter, stProtocol, stVoltage;
         private TabControl tabs;
-        private TabPage pageOverview, pageDtc, pageModules, pageToyota, pageLive, pageAdvanced, pageLog, pageHelp;
+        private TabPage pageOverview, pageDtc, pageModules, pageOlder, pageToyota, pageBmw, pageLive, pageAdvanced, pageLog, pageHelp;
 
         private ListView lvModules;
         private Button btnModStop;
@@ -164,7 +164,7 @@ namespace OBD2Scanner
             tabs.TabPages.Add(pageOverview = BuildOverviewPage());
             tabs.TabPages.Add(pageDtc = BuildDtcPage());
             tabs.TabPages.Add(pageModules = BuildModulesPage());
-            tabs.TabPages.Add(pageToyota = BuildToyotaPage());
+            tabs.TabPages.Add(pageOlder = BuildOlderCarsPage());
             tabs.TabPages.Add(pageLive = BuildLivePage());
             tabs.TabPages.Add(pageAdvanced = BuildAdvancedPage());
             tabs.TabPages.Add(pageLog = BuildLogPage());
@@ -315,7 +315,7 @@ namespace OBD2Scanner
                 Dock = DockStyle.Bottom, Height = S(58), ForeColor = Color.DimGray,
                 Text = "Zoekt alle regelmodules (motor, automaat, ABS, airbag, instrumentenpaneel, …) en leest hun foutcodes via UDS, KWP2000 of OBD. " +
                        "Werkt alleen bij auto's met CAN-diagnose (meestal vanaf ±2008). Zoeken duurt ±1 minuut. Modulenamen zijn een indicatie: " +
-                       "adressen verschillen per merk. Oudere Toyota/Lexus: zie het tabblad 'Lexus/Toyota'."
+                       "adressen verschillen per merk. Oudere auto's (Toyota/Lexus, BMW met ronde stekker): zie het tabblad 'Oudere auto's'."
             };
             Stack(page, lvModules, bar);
             page.Controls.Add(note);
@@ -330,7 +330,7 @@ namespace OBD2Scanner
                 "Deze functie werkt alleen bij auto's met CAN-diagnose (11 bit).\n\n" +
                 $"Jouw auto gebruikt: {elm.ProtocolName}.\n\n" +
                 "Bij oudere auto's (zoals Toyota/Lexus van vóór ±2005) lees je ABS en airbag uit met knippercodes: " +
-                "zie het tabblad 'Lexus/Toyota'.", "Alle modules", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                "zie het tabblad 'Oudere auto's'.", "Alle modules", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return false;
         }
 
@@ -451,10 +451,105 @@ namespace OBD2Scanner
             lvModules.EndUpdate();
         }
 
+        // ---------------- Oudere auto's (container) ----------------
+        private TabPage BuildOlderCarsPage()
+        {
+            var page = new TabPage("Oudere auto's") { Padding = new Padding(S(4)) };
+            var inner = new TabControl { Dock = DockStyle.Fill, Padding = new Point(S(12), S(4)) };
+            inner.TabPages.Add(pageToyota = BuildToyotaPage());
+            inner.TabPages.Add(pageBmw = BuildBmwPage());
+            page.Controls.Add(inner);
+            return page;
+        }
+
+        // ---------------- BMW met ronde 20-polige stekker ----------------
+        private TabPage BuildBmwPage()
+        {
+            var page = new TabPage("BMW (ronde 20-polige stekker, ±1987–2000)") { Padding = new Padding(S(6)) };
+
+            var txt = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BackColor = Color.White, Font = new Font("Segoe UI", 10F), TabStop = false };
+            txt.GotFocus += (s, e) => BeginInvoke(new Action(() => txt.Select(0, 0)));
+            page.Enter += (s, e) => txt.Select(0, 0);
+            txt.Text = string.Join("\r\n", new[]
+            {
+                "BMW MET RONDE 20-POLIGE DIAGNOSESTEKKER (bv. E39 tot ±2000, E38, E36, E34)",
+                "Deze BMW's hebben een ronde stekker in de motorruimte. De regelmodules praten daar BMW's eigen taal 'DS2'.",
+                "Een ELM327 of OBDLink kan geen DS2 spreken: de chip ondersteunt die snelheid en dataformaat niet.",
+                "Dat is een beperking van de adapter, niet van deze app.",
+                "",
+                "WAT WEL KAN: DE MOTOR VIA GEWONE OBD-2",
+                "Veel motorregelingen uit die tijd (bv. Siemens MS41 bij de M52-zescilinder, Bosch ME7.2 bij de V8)",
+                "verstaan óók de gewone OBD-2-taal, ook bij Europese auto's zonder OBD-2-stekker in het interieur.",
+                "Lukt dat, dan werken de tabbladen Overzicht, Foutcodes en Live data gewoon voor de motor.",
+                "",
+                "1. Draai de dop van de ronde stekker in de motorruimte, zet je 20→16-verloopstuk erop en steek de adapter erin.",
+                "2. Contact AAN (of motor draaien).",
+                "3. Klik rechts op 'Protocol: ISO 9141-2' en daarna bovenaan op Verbinden.",
+                "4. Lukt het niet? Probeer protocol 'Automatisch', en daarna 4 en 5 (KWP).",
+                "5. Nog steeds geen antwoord? Bij sommige motorregelingen loopt de motorlijn via pin 17 (TxD II)",
+                "   in plaats van pin 20. Niet elk verloopstuk verbindt pin 17 door: controleer dat.",
+                "",
+                "WAT NIET KAN MET EEN ELM327 / OBDLINK",
+                "ABS/ASC/DSC, airbag, instrumentenpaneel (IKE), automaat (EGS), klimaat, lichtmodule, ...: die praten alleen DS2.",
+                "Daarvoor heb je een USB-kabel met FTDI-chip nodig (vaak 'K+DCAN-kabel' genoemd) en BMW-specifieke software.",
+                "",
+                "SERVICE-INDICATOR RESETTEN (E39)",
+                "1. Sleutel op stand 0 (contact uit).",
+                "2. Houd de resetknop van de dagteller (links in het instrumentenpaneel) ingedrukt en draai de sleutel naar stand 1.",
+                "3. Blijf ±5 s drukken tot 'OIL SERVICE' of 'INSPECTION' verschijnt met 'RESET' of 'RE'.",
+                "4. Laat los en druk binnen 5 s opnieuw ±5 s in tot 'RESET' knippert.",
+                "5. Druk nog een keer kort in terwijl het knippert: de teller wordt gereset.",
+                "Werkt dit niet, dan heeft jouw instrumentenpaneel een andere procedure: kijk in het instructieboekje.",
+                "",
+                "LET OP: de pinbezetting en procedures zijn gebaseerd op algemene BMW-gegevens en kunnen per model en bouwjaar",
+                "afwijken. Meet bij twijfel na voordat je iets doorverbindt."
+            });
+
+            var right = new Panel { Dock = DockStyle.Right, Width = S(440), Padding = new Padding(S(8), 0, 0, 0) };
+            var grpPins = new GroupBox { Text = "Ronde 20-polige stekker – belangrijkste pinnen", Dock = DockStyle.Fill, Padding = new Padding(S(8)) };
+            var lvPins = MakeList(("Pin", 40), ("Functie", 265), ("Naar OBD-2-pin", 105));
+            foreach (var (pin, func, obd2) in new[]
+            {
+                ("1", "Toerentalsignaal (TD)", "–"),
+                ("7", "Service-interval reset (SIA)", "–"),
+                ("14", "+12 V accu (KL30)", "16"),
+                ("15", "RxD / L-lijn", "15"),
+                ("16", "+12 V contact (KL15)", "–"),
+                ("17", "TxD II (motorregeling, sommige modellen)", "verschilt"),
+                ("19", "Massa (KL31)", "4 en 5"),
+                ("20", "TxD / K-lijn (DS2, alle modules)", "7"),
+            })
+            {
+                var it = new ListViewItem(pin);
+                it.SubItems.Add(func);
+                it.SubItems.Add(obd2);
+                if (pin == "20" || pin == "17") it.ForeColor = Color.FromArgb(200, 100, 0);
+                lvPins.Items.Add(it);
+            }
+            var pinNote = new Label { Dock = DockStyle.Bottom, Height = S(48), ForeColor = Color.DimGray, Text = "De doorverbinding hangt af van je verloopstuk. Pin 14 is altijd +12 V: niet kortsluiten." };
+            grpPins.Controls.Add(lvPins);
+            grpPins.Controls.Add(pinNote);
+
+            var btnProto = Btn("Protocol: ISO 9141-2", b =>
+            {
+                if (obd != null) { MessageBox.Show(this, "Verbreek eerst de huidige verbinding.", "Protocol", MessageBoxButtons.OK, MessageBoxIcon.Information); return Task.CompletedTask; }
+                cbProtocol.SelectedIndex = 3;
+                SetStatus("Protocol ingesteld op ISO 9141-2. Klik op Verbinden.");
+                return Task.CompletedTask;
+            }, needsConn: false);
+            var protoBar = Bar(btnProto, new Label { Text = "zet het protocol klaar voor de motor", AutoSize = true, ForeColor = Color.DimGray, Margin = new Padding(S(4), S(10), 0, 0) });
+
+            right.Controls.Add(grpPins);
+            right.Controls.Add(protoBar);
+            page.Controls.Add(txt);
+            page.Controls.Add(right);
+            return page;
+        }
+
         // ---------------- Lexus / Toyota ----------------
         private TabPage BuildToyotaPage()
         {
-            var page = new TabPage("Lexus/Toyota") { Padding = new Padding(S(6)) };
+            var page = new TabPage("Lexus / Toyota (±1998–2005)") { Padding = new Padding(S(6)) };
 
             var txt = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BackColor = Color.White, Font = new Font("Segoe UI", 10F), TabStop = false };
             txt.GotFocus += (s, e) => BeginInvoke(new Action(() => txt.Select(0, 0)));
@@ -790,7 +885,7 @@ namespace OBD2Scanner
                 "",
                 "ALLE MODULES",
                 "• Zoekt alle regelmodules (ABS, airbag, automaat, …) en leest/wist hun foutcodes.",
-                "• Alleen voor auto's met CAN-diagnose (meestal vanaf ±2008). Oudere Toyota/Lexus: tabblad 'Lexus/Toyota'.",
+                "• Alleen voor auto's met CAN-diagnose (meestal vanaf ±2008). Oudere auto's: tabblad 'Oudere auto's'.",
                 "",
                 "LIVE DATA",
                 "• Vink parameters aan en klik Start. Hoe minder parameters, hoe sneller ze verversen.",
@@ -1501,4 +1596,7 @@ namespace OBD2Scanner
         }
     }
 }
+
+
+
 
