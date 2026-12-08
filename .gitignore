@@ -1,0 +1,6 @@
+src/bin/
+src/obj/
+*.user
+.vs/
+# De .exe gaat als download in een GitHub Release, niet in de broncode
+/OBD2Scanner.exe

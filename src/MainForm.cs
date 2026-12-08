@@ -1,0 +1,1163 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using System.Windows.Forms.DataVisualization.Charting;
+
+namespace OBD2Scanner
+{
+    public sealed class MainForm : Form
+    {
+        // ---- Status ----
+        private Elm327 elm;
+        private ObdService obd;
+        private SortedSet<int> supported = new SortedSet<int>();
+        private CancellationTokenSource liveCts;
+        private Task liveTask;
+        private int actionsRunning;
+        private volatile bool logAllTraffic = true;
+        private readonly ConcurrentQueue<string> logQueue = new ConcurrentQueue<string>();
+        private readonly List<Control> needConnection = new List<Control>();
+        private readonly List<string> termHistory = new List<string>();
+        private int termHistoryPos;
+        private readonly float scale;
+
+        private static readonly int[] DefaultLivePids = { 0x0C, 0x0D, 0x05, 0x04, 0x11, 0x0F, 0x10, 0x0B, 0x42 };
+        private static readonly Color[] Palette =
+        {
+            Color.FromArgb(31, 119, 180), Color.FromArgb(214, 39, 40), Color.FromArgb(44, 160, 44), Color.FromArgb(255, 127, 14)
+        };
+
+        // ---- Bediening ----
+        private ComboBox cbPort, cbBaud, cbProtocol;
+        private Button btnConnect, btnRefreshPorts;
+        private CheckBox chkDemo;
+        private ToolStripStatusLabel stState, stAdapter, stProtocol, stVoltage;
+        private TabControl tabs;
+        private TabPage pageOverview, pageDtc, pageLive, pageAdvanced, pageLog, pageHelp;
+
+        private Label lblMil;
+        private readonly Dictionary<string, Label> info = new Dictionary<string, Label>();
+        private ListView lvReady;
+
+        private ListView lvDtc, lvFreeze;
+        private GroupBox grpFreeze;
+        private Label lblDtcInfo;
+
+        private CheckedListBox clbPids;
+        private CheckBox chkAllPids, chkCsv;
+        private Button btnLive;
+        private NumericUpDown numInterval;
+        private DataGridView grid;
+        private Chart chart;
+        private Label lblRate;
+        private readonly List<LiveItem> liveItems = new List<LiveItem>();
+
+        private TextBox txtTerm, txtCmd, txtHeader, txtDid, txtDidResult;
+        private ListBox lbEcus;
+
+        private TextBox txtLog;
+
+        private sealed class LiveItem
+        {
+            public PidDef Def;
+            public DataGridViewRow Row;
+            public double Min = double.MaxValue, Max = double.MinValue;
+            public Series Series;
+        }
+
+        public MainForm()
+        {
+            using (var g = CreateGraphics()) scale = g.DpiX / 96f;
+            Text = "OBD-2 Scanner";
+            Font = new Font("Segoe UI", 9F);
+            Size = new Size(S(1240), S(800));
+            MinimumSize = new Size(S(900), S(600));
+            StartPosition = FormStartPosition.CenterScreen;
+            try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
+
+            BuildUi();
+            RefreshPorts();
+            LoadSettings();
+            UpdateConnectionUi();
+
+            var logTimer = new System.Windows.Forms.Timer { Interval = 250 };
+            logTimer.Tick += (s, e) => FlushLog();
+            logTimer.Start();
+
+            var voltTimer = new System.Windows.Forms.Timer { Interval = 15000 };
+            voltTimer.Tick += async (s, e) =>
+            {
+                if (elm == null || liveCts != null || actionsRunning > 0) return;
+                try { await UpdateVoltageAsync(); } catch { }
+            };
+            voltTimer.Start();
+
+            FormClosing += async (s, e) =>
+            {
+                SaveSettings();
+                if (elm != null)
+                {
+                    liveCts?.Cancel();
+                    elm.Dispose();
+                }
+                await Task.CompletedTask;
+            };
+        }
+
+        private int S(int px) => (int)Math.Round(px * scale);
+
+        // =====================================================================
+        //  Opbouw van de gebruikersinterface
+        // =====================================================================
+        private void BuildUi()
+        {
+            // --- Bovenbalk: verbinding ---
+            var top = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(S(6)), WrapContents = true, BackColor = Color.FromArgb(242, 245, 250) };
+            cbPort = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = S(360) };
+            btnRefreshPorts = new Button { Text = "↻", Width = S(32), Height = S(25) };
+            btnRefreshPorts.Click += (s, e) => RefreshPorts();
+            new ToolTip().SetToolTip(btnRefreshPorts, "Poortenlijst vernieuwen");
+            cbBaud = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = S(110) };
+            cbBaud.Items.Add("Automatisch");
+            foreach (var b in SerialLink.AutoBaudRates.OrderBy(x => x)) cbBaud.Items.Add(b.ToString());
+            cbBaud.SelectedIndex = 0;
+            cbProtocol = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = S(290) };
+            foreach (var p in Elm327.Protocols) cbProtocol.Items.Add($"{p.Code} – {p.Name}");
+            cbProtocol.SelectedIndex = 0;
+            chkDemo = new CheckBox { Text = "Demo (zonder auto)", AutoSize = true, Margin = new Padding(S(12), S(7), 0, 0) };
+            chkDemo.CheckedChanged += (s, e) => UpdateConnectionUi();
+            btnConnect = new Button { Text = "Verbinden", Width = S(130), Height = S(28), Font = new Font(Font, FontStyle.Bold), BackColor = Color.FromArgb(0, 120, 215), ForeColor = Color.White, FlatStyle = FlatStyle.Flat, Margin = new Padding(S(12), S(2), 0, 0) };
+            btnConnect.Click += async (s, e) => { if (obd != null) await DisconnectAsync(); else await ConnectAsync(); };
+
+            top.Controls.AddRange(new Control[] { Lbl("Poort:"), cbPort, btnRefreshPorts, Lbl("Baudrate:"), cbBaud, Lbl("Protocol:"), cbProtocol, chkDemo, btnConnect });
+
+            // --- Statusbalk ---
+            var status = new StatusStrip();
+            stState = new ToolStripStatusLabel("Niet verbonden") { Spring = true, TextAlign = ContentAlignment.MiddleLeft };
+            stAdapter = new ToolStripStatusLabel("Adapter: –") { BorderSides = ToolStripStatusLabelBorderSides.Left };
+            stProtocol = new ToolStripStatusLabel("Protocol: –") { BorderSides = ToolStripStatusLabelBorderSides.Left };
+            stVoltage = new ToolStripStatusLabel("Accu: –") { BorderSides = ToolStripStatusLabelBorderSides.Left };
+            status.Items.AddRange(new ToolStripItem[] { stState, stAdapter, stProtocol, stVoltage });
+
+            tabs = new TabControl { Dock = DockStyle.Fill, Padding = new Point(S(14), S(5)) };
+            tabs.TabPages.Add(pageOverview = BuildOverviewPage());
+            tabs.TabPages.Add(pageDtc = BuildDtcPage());
+            tabs.TabPages.Add(pageLive = BuildLivePage());
+            tabs.TabPages.Add(pageAdvanced = BuildAdvancedPage());
+            tabs.TabPages.Add(pageLog = BuildLogPage());
+            tabs.TabPages.Add(pageHelp = BuildHelpPage());
+
+            Controls.Add(tabs);
+            Controls.Add(top);
+            Controls.Add(status);
+        }
+
+        private Label Lbl(string text) => new Label { Text = text, AutoSize = true, Margin = new Padding(S(8), S(8), S(2), 0) };
+
+        private Button Btn(string text, Func<Button, Task> onClick, bool needsConn = true, int width = 0)
+        {
+            var b = new Button { Text = text, AutoSize = width == 0, Width = width > 0 ? S(width) : 0, Height = S(30), Padding = new Padding(S(6), 0, S(6), 0), Margin = new Padding(S(3)) };
+            b.Click += async (s, e) => await onClick(b);
+            if (needsConn) needConnection.Add(b);
+            return b;
+        }
+
+        private FlowLayoutPanel Bar(params Control[] controls)
+        {
+            var bar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(S(4)) };
+            bar.Controls.AddRange(controls);
+            return bar;
+        }
+
+        /// <summary>Voegt een vullend control en daarboven (in volgorde) balken toe.</summary>
+        private static void Stack(Control parent, Control fill, params Control[] tops)
+        {
+            if (fill != null) parent.Controls.Add(fill);
+            for (int i = tops.Length - 1; i >= 0; i--) parent.Controls.Add(tops[i]);
+        }
+
+        private ListView MakeList(params (string Title, int Width)[] cols)
+        {
+            var lv = new ListView { Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, GridLines = true, HideSelection = false };
+            foreach (var c in cols) lv.Columns.Add(c.Title, c.Width < 0 ? -2 : S(c.Width));
+            return lv;
+        }
+
+        // ---------------- Overzicht ----------------
+        private TabPage BuildOverviewPage()
+        {
+            var page = new TabPage("Overzicht") { Padding = new Padding(S(6)) };
+            var bar = Bar(Btn("Vernieuwen", b => RunAsync("Overzicht vernieuwen", RefreshOverviewAsync, b)));
+            lblMil = new Label { Dock = DockStyle.Top, Height = S(46), TextAlign = ContentAlignment.MiddleCenter, Font = new Font("Segoe UI", 13F, FontStyle.Bold) };
+
+            var table = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Padding = new Padding(0, S(6), 0, 0) };
+            table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+            table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+            table.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
+            var grpInfo = new GroupBox { Text = "Voertuig en adapter", Dock = DockStyle.Fill, Padding = new Padding(S(8)) };
+            var kv = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, AutoScroll = true };
+            kv.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(170)));
+            kv.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            string[] keys = { "VIN (chassisnummer)", "Regelmodule", "Kalibratie-ID", "OBD-norm", "Brandstoftype", "Protocol", "Adapter", "Verbinding", "Accuspanning", "Ondersteunde PID's" };
+            foreach (var k in keys)
+            {
+                kv.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+                kv.Controls.Add(new Label { Text = k + ":", AutoSize = true, Font = new Font(Font, FontStyle.Bold), Margin = new Padding(S(2), S(6), S(2), S(2)) });
+                var v = new Label { Text = "–", AutoSize = true, Margin = new Padding(S(2), S(6), S(2), S(2)), MaximumSize = new Size(S(420), 0) };
+                kv.Controls.Add(v);
+                info[k] = v;
+            }
+            grpInfo.Controls.Add(kv);
+
+            var grpReady = new GroupBox { Text = "Keuringsgereedheid (readiness-monitors)", Dock = DockStyle.Fill, Padding = new Padding(S(8)) };
+            lvReady = MakeList(("Monitor", 250), ("Status", 200));
+            var note = new Label
+            {
+                Dock = DockStyle.Bottom, Height = S(52), ForeColor = Color.DimGray,
+                Text = "Na het wissen van foutcodes staan alle monitors weer op 'niet gereed' totdat de auto een aantal ritten " +
+                       "heeft gemaakt. Bij een keuring of uitleesapparatuur kan dat als 'niet gereed' gezien worden."
+            };
+            grpReady.Controls.Add(lvReady);
+            grpReady.Controls.Add(note);
+
+            table.Controls.Add(grpInfo, 0, 0);
+            table.Controls.Add(grpReady, 1, 0);
+            Stack(page, table, bar, lblMil);
+            return page;
+        }
+
+        // ---------------- Foutcodes ----------------
+        private TabPage BuildDtcPage()
+        {
+            var page = new TabPage("Foutcodes") { Padding = new Padding(S(6)) };
+            var btnRead = Btn("Foutcodes lezen", b => RunAsync("Foutcodes lezen", ReadDtcsAsync, b));
+            var btnClear = Btn("Foutcodes wissen…", b => RunAsync("Foutcodes wissen", ClearDtcsAsync, b));
+            btnClear.ForeColor = Color.Firebrick;
+            var btnFreeze = Btn("Freeze frame lezen", b => RunAsync("Freeze frame lezen", ReadFreezeFrameAsync, b));
+            var btnExport = Btn("Rapport opslaan…", b => { ExportReport(); return Task.CompletedTask; }, needsConn: false);
+            var bar = Bar(btnRead, btnClear, btnFreeze, btnExport);
+
+            lvDtc = MakeList(("Code", 90), ("Type", 120), ("Systeem", 110), ("Omschrijving", 700));
+            lvDtc.Font = new Font("Segoe UI", 10F);
+            lvDtc.DoubleClick += (s, e) =>
+            {
+                if (lvDtc.SelectedItems.Count == 0 || lvDtc.SelectedItems[0].Tag == null) return;
+                string code = lvDtc.SelectedItems[0].Text;
+                try { Process.Start("https://www.google.com/search?q=" + Uri.EscapeDataString(code + " foutcode")); } catch { }
+            };
+
+            grpFreeze = new GroupBox { Text = "Freeze frame (momentopname van de motor toen de storing ontstond)", Dock = DockStyle.Fill, Padding = new Padding(S(8)) };
+            lvFreeze = MakeList(("Parameter", 330), ("Waarde", 110), ("Eenheid", 90));
+            grpFreeze.Controls.Add(lvFreeze);
+
+            var split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal };
+            split.Panel1.Controls.Add(lvDtc);
+            split.Panel2.Controls.Add(grpFreeze);
+            page.HandleCreated += (s, e) => { };
+            split.SizeChanged += (s, e) => { if (split.Height > S(300) && split.SplitterDistance < S(150)) split.SplitterDistance = (int)(split.Height * 0.55); };
+
+            lblDtcInfo = new Label
+            {
+                Dock = DockStyle.Bottom, Height = S(40), ForeColor = Color.DimGray,
+                Text = "Opgeslagen = bevestigde storing (lampje aan).  In afwachting = 1× gezien, nog niet bevestigd.  " +
+                       "Permanent = kan alleen door de auto zelf gewist worden.  Dubbelklik op een code om online te zoeken."
+            };
+            Stack(page, split, bar);
+            page.Controls.Add(lblDtcInfo);
+            return page;
+        }
+
+        // ---------------- Live data ----------------
+        private TabPage BuildLivePage()
+        {
+            var page = new TabPage("Live data") { Padding = new Padding(S(6)) };
+
+            // links: keuze parameters
+            var left = new Panel { Dock = DockStyle.Left, Width = S(330), Padding = new Padding(0, 0, S(6), 0) };
+            btnLive = Btn("▶  Start", b => ToggleLiveAsync(), width: 110);
+            btnLive.Font = new Font(Font, FontStyle.Bold);
+            numInterval = new NumericUpDown { Minimum = 0, Maximum = 10000, Increment = 100, Value = 0, Width = S(70), Margin = new Padding(S(3), S(7), 0, 0) };
+            var liveBar = Bar(btnLive, Lbl("Interval (ms):"), numInterval);
+            chkCsv = new CheckBox { Text = "Opnemen naar CSV-bestand (Excel)", AutoSize = true, Dock = DockStyle.Top, Padding = new Padding(S(6), S(2), 0, S(2)) };
+            chkAllPids = new CheckBox { Text = "Toon ook niet-ondersteunde parameters", AutoSize = true, Dock = DockStyle.Top, Padding = new Padding(S(6), S(2), 0, S(2)) };
+            chkAllPids.CheckedChanged += (s, e) => FillPidList();
+            var selBar = Bar(
+                Btn("Alles", b => { for (int i = 0; i < clbPids.Items.Count; i++) clbPids.SetItemChecked(i, true); return Task.CompletedTask; }, false),
+                Btn("Niets", b => { for (int i = 0; i < clbPids.Items.Count; i++) clbPids.SetItemChecked(i, false); return Task.CompletedTask; }, false),
+                Btn("Standaard", b => { FillPidList(true); return Task.CompletedTask; }, false));
+            clbPids = new CheckedListBox { Dock = DockStyle.Fill, CheckOnClick = true, IntegralHeight = false };
+            Stack(left, clbPids, liveBar, chkCsv, chkAllPids, selBar);
+
+            // rechts: tabel + grafiek
+            lblRate = new Label { Dock = DockStyle.Top, Height = S(24), ForeColor = Color.DimGray, Text = "Vink parameters aan en klik op Start. Vink 'Grafiek' aan om maximaal 4 waarden te plotten." };
+            grid = new DataGridView
+            {
+                Dock = DockStyle.Fill, AllowUserToAddRows = false, AllowUserToDeleteRows = false, AllowUserToResizeRows = false,
+                RowHeadersVisible = false, SelectionMode = DataGridViewSelectionMode.FullRowSelect, BackgroundColor = Color.White,
+                AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill, BorderStyle = BorderStyle.FixedSingle
+            };
+            grid.RowTemplate.Height = S(26);
+            grid.Columns.Add(new DataGridViewCheckBoxColumn { Name = "Chart", HeaderText = "Grafiek", FillWeight = 12 });
+            grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Pid", HeaderText = "PID", FillWeight = 8, ReadOnly = true });
+            grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Name", HeaderText = "Parameter", FillWeight = 60, ReadOnly = true });
+            grid.Columns.Add(new DataGridViewTextBoxColumn
+            {
+                Name = "Value", HeaderText = "Waarde", FillWeight = 20, ReadOnly = true,
+                DefaultCellStyle = new DataGridViewCellStyle { Font = new Font("Segoe UI", 11F, FontStyle.Bold), Alignment = DataGridViewContentAlignment.MiddleRight, ForeColor = Color.FromArgb(0, 70, 140) }
+            });
+            grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Unit", HeaderText = "Eenheid", FillWeight = 14, ReadOnly = true });
+            grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Min", HeaderText = "Min", FillWeight = 14, ReadOnly = true, DefaultCellStyle = new DataGridViewCellStyle { Alignment = DataGridViewContentAlignment.MiddleRight, ForeColor = Color.DimGray } });
+            grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Max", HeaderText = "Max", FillWeight = 14, ReadOnly = true, DefaultCellStyle = new DataGridViewCellStyle { Alignment = DataGridViewContentAlignment.MiddleRight, ForeColor = Color.DimGray } });
+            grid.CurrentCellDirtyStateChanged += (s, e) => { if (grid.IsCurrentCellDirty) grid.CommitEdit(DataGridViewDataErrorContexts.Commit); };
+            grid.CellValueChanged += (s, e) => { if (e.ColumnIndex == 0 && e.RowIndex >= 0) RebuildChart(); };
+
+            chart = new SafeChart { Dock = DockStyle.Fill, BackColor = Color.White };
+            chart.Legends.Add(new Legend("L") { Docking = Docking.Top, Alignment = StringAlignment.Center, Font = new Font("Segoe UI", 9F), IsDockedInsideChartArea = false });
+
+            var split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal };
+            split.Panel1.Controls.Add(grid);
+            split.Panel2.Controls.Add(chart);
+            split.SizeChanged += (s, e) => { if (split.Height > S(300) && split.SplitterDistance < S(150)) split.SplitterDistance = (int)(split.Height * 0.45); };
+
+            var right = new Panel { Dock = DockStyle.Fill };
+            Stack(right, split, lblRate);
+
+            page.Controls.Add(right);
+            page.Controls.Add(left);
+            FillPidList(true);
+            return page;
+        }
+
+        // ---------------- Geavanceerd ----------------
+        private TabPage BuildAdvancedPage()
+        {
+            var page = new TabPage("Geavanceerd") { Padding = new Padding(S(6)) };
+
+            // Terminal
+            var grpTerm = new GroupBox { Text = "Terminal (ruwe ELM327 / OBD-commando's)", Dock = DockStyle.Fill, Padding = new Padding(S(8)) };
+            txtTerm = new TextBox
+            {
+                Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical,
+                Font = new Font("Consolas", 10F), BackColor = Color.FromArgb(20, 24, 28), ForeColor = Color.FromArgb(120, 230, 140)
+            };
+            txtCmd = new TextBox { Dock = DockStyle.Fill, Font = new Font("Consolas", 11F) };
+            txtCmd.KeyDown += async (s, e) =>
+            {
+                if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; await SendTerminalAsync(); }
+                else if (e.KeyCode == Keys.Up && termHistory.Count > 0) { termHistoryPos = Math.Max(0, termHistoryPos - 1); txtCmd.Text = termHistory[termHistoryPos]; txtCmd.SelectionStart = txtCmd.Text.Length; e.SuppressKeyPress = true; }
+                else if (e.KeyCode == Keys.Down && termHistory.Count > 0) { termHistoryPos = Math.Min(termHistory.Count, termHistoryPos + 1); txtCmd.Text = termHistoryPos < termHistory.Count ? termHistory[termHistoryPos] : ""; e.SuppressKeyPress = true; }
+            };
+            var btnSend = Btn("Verstuur", b => SendTerminalAsync(), width: 100);
+            var cmdPanel = new TableLayoutPanel { Dock = DockStyle.Bottom, Height = S(40), ColumnCount = 2, Padding = new Padding(0, S(6), 0, 0) };
+            cmdPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            cmdPanel.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            cmdPanel.Controls.Add(txtCmd, 0, 0);
+            cmdPanel.Controls.Add(btnSend, 1, 0);
+            needConnection.Add(txtCmd);
+            grpTerm.Controls.Add(txtTerm);
+            grpTerm.Controls.Add(cmdPanel);
+            AppendTerm("Voorbeelden:  ATRV (accuspanning)   ATDP (protocol)   010C (toerental)   0902 (VIN)   03 (foutcodes)\r\n" +
+                       "Pijltje omhoog/omlaag = vorige commando's.\r\n");
+
+            // Rechterkolom
+            var right = new FlowLayoutPanel { Dock = DockStyle.Right, Width = S(400), FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, Padding = new Padding(S(6), 0, 0, 0) };
+            int gw = S(380);
+
+            var grpQuick = new GroupBox { Text = "Snelle commando's", Width = gw, Height = S(250), Padding = new Padding(S(6)) };
+            var quick = new FlowLayoutPanel { Dock = DockStyle.Top, Height = S(110) };
+            quick.Controls.Add(Btn("Accuspanning", b => QuickAsync("ATRV", b)));
+            quick.Controls.Add(Btn("Protocol", b => QuickAsync("ATDP", b)));
+            quick.Controls.Add(Btn("Adapterversie", b => QuickAsync("ATI", b)));
+            quick.Controls.Add(Btn("Adapter-ID", b => QuickAsync("AT@1", b)));
+            quick.Controls.Add(Btn("Regelmodules zoeken", b => RunAsync("Regelmodules zoeken", ScanEcusAsync, b)));
+            lbEcus = new ListBox { Dock = DockStyle.Fill, IntegralHeight = false };
+            grpQuick.Controls.Add(lbEcus);
+            grpQuick.Controls.Add(quick);
+
+            var grpDid = new GroupBox { Text = "Fabrikantspecifiek uitlezen (UDS service 22)", Width = gw, Height = S(260), Padding = new Padding(S(6)) };
+            var didTable = new TableLayoutPanel { Dock = DockStyle.Top, Height = S(70), ColumnCount = 4 };
+            txtHeader = new TextBox { Width = S(80), Text = "" };
+            txtDid = new TextBox { Width = S(80), Text = "F190" };
+            didTable.Controls.Add(new Label { Text = "Header (bv. 7E0):", AutoSize = true, Margin = new Padding(0, S(6), 0, 0) }, 0, 0);
+            didTable.Controls.Add(txtHeader, 1, 0);
+            didTable.Controls.Add(new Label { Text = "DID:", AutoSize = true, Margin = new Padding(0, S(6), 0, 0) }, 0, 1);
+            didTable.Controls.Add(txtDid, 1, 1);
+            didTable.Controls.Add(Btn("Lezen", b => RunAsync("DID lezen", ReadDidAsync, b)), 2, 1);
+            txtDidResult = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, Font = new Font("Consolas", 9.5F), ScrollBars = ScrollBars.Vertical };
+            var didNote = new Label { Dock = DockStyle.Bottom, Height = S(50), ForeColor = Color.DimGray, Text = "Leeg header-veld = standaard OBD-adres. F190 = VIN bij veel merken (VAG, BMW, Volvo, …). Alleen lezen; schrijven gebeurt niet via dit venster." };
+            grpDid.Controls.Add(txtDidResult);
+            grpDid.Controls.Add(didTable);
+            grpDid.Controls.Add(didNote);
+
+            var warn = new Label
+            {
+                Width = gw, Height = S(130), ForeColor = Color.Firebrick,
+                Text = "Let op: commando's die iets in de auto wijzigen (bv. 04 wissen, 2E schrijven, 31 routines, 11 ECU-reset, " +
+                       "27 beveiligingstoegang) vragen eerst om bevestiging. Gebruik ze alleen als je precies weet wat ze doen " +
+                       "voor jouw auto: verkeerde waarden kunnen regelmodules ontregelen."
+            };
+            right.Controls.Add(grpQuick);
+            right.Controls.Add(grpDid);
+            right.Controls.Add(warn);
+
+            page.Controls.Add(grpTerm);
+            page.Controls.Add(right);
+            return page;
+        }
+
+        // ---------------- Log ----------------
+        private TabPage BuildLogPage()
+        {
+            var page = new TabPage("Log") { Padding = new Padding(S(6)) };
+            var chkAll = new CheckBox { Text = "Al het adapterverkeer tonen", Checked = true, AutoSize = true, Margin = new Padding(S(8), S(8), S(8), 0) };
+            chkAll.CheckedChanged += (s, e) => logAllTraffic = chkAll.Checked;
+            txtLog = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both, WordWrap = false, Font = new Font("Consolas", 9F), BackColor = Color.White };
+            var bar = Bar(chkAll,
+                Btn("Wissen", b => { txtLog.Clear(); return Task.CompletedTask; }, false),
+                Btn("Opslaan…", b => { SaveText(txtLog.Text, "obd-log"); return Task.CompletedTask; }, false));
+            Stack(page, txtLog, bar);
+            return page;
+        }
+
+        // ---------------- Help ----------------
+        private TabPage BuildHelpPage()
+        {
+            var page = new TabPage("Help") { Padding = new Padding(S(6)) };
+            var t = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BackColor = Color.White, Font = new Font("Segoe UI", 10F) };
+            t.Text = string.Join("\r\n", new[]
+            {
+                "VERBINDEN",
+                "1. Steek de adapter in de OBD-poort (meestal onder het dashboard aan bestuurderszijde).",
+                "2. Zet het contact AAN (motor mag ook draaien).",
+                "3. USB-adapter: sluit aan op de laptop. Windows maakt een COM-poort aan (bv. 'USB-SERIAL CH340' of 'FTDI').",
+                "   Werkt de poort niet? Installeer de driver van de chip (CH340/CH341, FTDI of CP210x).",
+                "   Bluetooth-adapter: koppel hem eerst in Windows (Instellingen > Bluetooth, pincode meestal 1234 of 0000).",
+                "   Windows maakt dan twee COM-poorten aan; gebruik de 'uitgaande'. Weet je niet welke, probeer beide.",
+                "4. Kies de poort, laat baudrate en protocol op 'Automatisch' staan en klik op Verbinden.",
+                "",
+                "FOUTCODES",
+                "• 'Foutcodes lezen' leest opgeslagen, wachtende en permanente codes van alle OBD-regelmodules.",
+                "• 'Foutcodes wissen' wist codes, freeze-frame en readiness-status. Doe dit met contact aan, motor uit.",
+                "• Codes die met P1, P3, B, C of U(1/2) beginnen zijn vaak merkspecifiek.",
+                "• Eigen omschrijvingen toevoegen: maak naast de .exe een bestand 'foutcodes.csv' met regels als",
+                "      P1234;Mijn omschrijving",
+                "",
+                "LIVE DATA",
+                "• Vink parameters aan en klik Start. Hoe minder parameters, hoe sneller ze verversen.",
+                "• Vink in de tabel 'Grafiek' aan om een waarde te plotten (max. 4).",
+                "• Met 'Opnemen naar CSV' wordt alles opgeslagen; het bestand opent direct in Excel.",
+                "",
+                "WAT KAN WEL EN NIET",
+                "Generieke OBD-2 (wat elke auto sinds ±2001 benzine / ±2004 diesel moet ondersteunen) biedt:",
+                "foutcodes lezen en wissen, live data, freeze-frame, readiness en voertuiginformatie.",
+                "Instellingen aanpassen (codering, adaptaties, service-reset, injectorcodes, DPF-regeneratie) is merkspecifiek",
+                "en vereist de juiste adressen en vaak beveiligingstoegang. Via 'Geavanceerd' kun je zulke commando's zelf sturen,",
+                "maar alleen als je de juiste gegevens voor jouw auto hebt.",
+                "",
+                "PROBLEMEN",
+                "• 'Geen ELM327-adapter gevonden': verkeerde poort, driver ontbreekt, of de adapter krijgt geen stroom.",
+                "• 'Auto antwoordt niet': contact aan? Probeer een vast protocol (CAN 11 bit 500k voor de meeste auto's na 2008).",
+                "• Goedkope klonen (vaak 'v2.1') zijn traag en ondersteunen soms niet alle protocollen. Kijk in het tabblad Log",
+                "  wat de adapter precies terugstuurt.",
+                "",
+                "Demo-modus: vink 'Demo' aan om alles uit te proberen zonder auto."
+            });
+            page.Controls.Add(t);
+            return page;
+        }
+
+        // =====================================================================
+        //  Verbinding
+        // =====================================================================
+        private void RefreshPorts()
+        {
+            string prev = (cbPort.SelectedItem as PortItem)?.Port;
+            cbPort.Items.Clear();
+            foreach (var p in PortInfo.GetPorts()) cbPort.Items.Add(p);
+            if (cbPort.Items.Count == 0) { cbPort.Items.Add("(geen COM-poorten gevonden)"); cbPort.SelectedIndex = 0; return; }
+            int idx = cbPort.Items.Cast<object>().ToList().FindIndex(o => (o as PortItem)?.Port == prev);
+            cbPort.SelectedIndex = idx >= 0 ? idx : 0;
+        }
+
+        private async Task ConnectAsync()
+        {
+            btnConnect.Enabled = false;
+            UseWaitCursor = true;
+            Elm327 e = null;
+            try
+            {
+                IObdLink link;
+                if (chkDemo.Checked) link = new SimulatorLink();
+                else
+                {
+                    if (!(cbPort.SelectedItem is PortItem pi)) throw new InvalidOperationException("Kies eerst een COM-poort. Geen poort in de lijst? Sluit de adapter aan of koppel hem via Bluetooth en klik op ↻.");
+                    int baud = cbBaud.SelectedIndex <= 0 ? 0 : int.Parse(cbBaud.Text);
+                    link = await Task.Run(() => SerialLink.OpenAuto(pi.Port, baud, SetStatus));
+                }
+
+                e = new Elm327(link);
+                e.Traffic += OnTraffic;
+                e.ConnectionLost += ex => BeginInvoke(new Action(() => OnConnectionLost(e, ex)));
+                Log($"Verbinden via {link.Description}");
+
+                string proto = Elm327.Protocols[Math.Max(0, cbProtocol.SelectedIndex)].Code;
+                await e.InitializeAsync(proto, SetStatus);
+
+                elm = e;
+                obd = new ObdService(e);
+                SetStatus("Ondersteunde parameters opvragen...");
+                supported = await obd.GetSupportedPidsAsync();
+                FillPidList();
+                UpdateConnectionUi();
+                SaveSettings();
+                Log($"Verbonden: {e.AdapterVersion}, {e.ProtocolName}, {supported.Count} PID's ondersteund");
+                tabs.SelectedTab = pageOverview;
+                await RunAsync("Overzicht lezen", RefreshOverviewAsync);
+            }
+            catch (Exception ex)
+            {
+                if (elm == null) e?.Dispose();
+                else { elm.Dispose(); elm = null; obd = null; }
+                UpdateConnectionUi();
+                SetStatus("Verbinden mislukt.");
+                Log("Verbinden mislukt: " + ex.Message);
+                MessageBox.Show(this, ex.Message, "Verbinden mislukt", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            finally
+            {
+                btnConnect.Enabled = true;
+                UseWaitCursor = false;
+            }
+        }
+
+        private async Task DisconnectAsync()
+        {
+            await StopLiveAsync();
+            elm?.Dispose();
+            elm = null; obd = null;
+            UpdateConnectionUi();
+            SetStatus("Verbinding verbroken.");
+            Log("Verbinding verbroken door gebruiker.");
+        }
+
+        private void OnConnectionLost(Elm327 source, Exception ex)
+        {
+            if (source != elm) return;
+            liveCts?.Cancel();
+            elm.Dispose();
+            elm = null; obd = null;
+            UpdateConnectionUi();
+            SetStatus("Verbinding met de adapter verloren: " + ex.Message);
+        }
+
+        private void UpdateConnectionUi()
+        {
+            bool c = obd != null;
+            btnConnect.Text = c ? "Verbreken" : "Verbinden";
+            btnConnect.BackColor = c ? Color.FromArgb(200, 60, 50) : Color.FromArgb(0, 120, 215);
+            cbPort.Enabled = !c && !chkDemo.Checked;
+            btnRefreshPorts.Enabled = !c && !chkDemo.Checked;
+            cbBaud.Enabled = !c && !chkDemo.Checked;
+            cbProtocol.Enabled = !c;
+            chkDemo.Enabled = !c;
+            foreach (var ctl in needConnection) ctl.Enabled = c;
+            if (liveCts != null) btnLive.Enabled = true;
+
+            stAdapter.Text = c ? "Adapter: " + elm.AdapterVersion : "Adapter: –";
+            stProtocol.Text = c ? "Protocol: " + elm.ProtocolName : "Protocol: –";
+            if (!c)
+            {
+                stVoltage.Text = "Accu: –";
+                lblMil.Text = "Niet verbonden";
+                lblMil.BackColor = Color.Gainsboro;
+                lblMil.ForeColor = Color.DimGray;
+            }
+        }
+
+        // =====================================================================
+        //  Acties
+        // =====================================================================
+        private async Task RunAsync(string what, Func<Task> action, Control sender = null)
+        {
+            if (obd == null) { MessageBox.Show(this, "Maak eerst verbinding met de adapter.", Text); return; }
+            if (sender != null) sender.Enabled = false;
+            actionsRunning++;
+            UseWaitCursor = true;
+            SetStatus(what + "...");
+            try
+            {
+                await action();
+                if (obd != null) SetStatus(what + ": gereed.");
+            }
+            catch (Exception ex)
+            {
+                SetStatus(what + ": fout – " + ex.Message);
+                Log($"{what}: {ex.Message}");
+                MessageBox.Show(this, ex.Message, what, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            finally
+            {
+                actionsRunning--;
+                UseWaitCursor = false;
+                if (sender != null) sender.Enabled = obd != null;
+            }
+        }
+
+        private async Task RefreshOverviewAsync()
+        {
+            info["Protocol"].Text = elm.ProtocolName;
+            info["Adapter"].Text = elm.AdapterVersion;
+            info["Verbinding"].Text = elm.LinkDescription;
+            info["Ondersteunde PID's"].Text = supported.Count > 0
+                ? $"{supported.Count(p => p % 0x20 != 0)} (mode 01)"
+                : "onbekend";
+
+            info["VIN (chassisnummer)"].Text = await obd.ReadVinAsync() ?? "(niet beschikbaar)";
+            info["Regelmodule"].Text = await obd.ReadEcuNameAsync() ?? "(niet beschikbaar)";
+            info["Kalibratie-ID"].Text = await obd.ReadCalibrationIdAsync() ?? "(niet beschikbaar)";
+
+            info["OBD-norm"].Text = "–";
+            if (supported.Contains(0x1C))
+            {
+                var d = await obd.ReadPidAsync(0x1C);
+                if (d != null && d.Length > 0) info["OBD-norm"].Text = ObdStandard(d[0]);
+            }
+            info["Brandstoftype"].Text = "–";
+            if (supported.Contains(0x51))
+            {
+                var d = await obd.ReadPidAsync(0x51);
+                if (d != null && d.Length > 0) info["Brandstoftype"].Text = FuelType(d[0]);
+            }
+
+            await UpdateVoltageAsync();
+
+            var ms = await obd.ReadMonitorStatusAsync();
+            lvReady.BeginUpdate();
+            lvReady.Items.Clear();
+            if (ms == null)
+            {
+                lblMil.Text = "Status motorstoringslampje onbekend";
+                lblMil.BackColor = Color.Gainsboro;
+            }
+            else
+            {
+                if (info["Brandstoftype"].Text == "–") info["Brandstoftype"].Text = ms.Diesel ? "Diesel (compressieontsteking)" : "Benzine (vonkontsteking)";
+                lblMil.Text = ms.Mil
+                    ? $"⚠  Motorstoringslampje (MIL) AAN  –  {ms.DtcCount} bevestigde foutcode(s)"
+                    : $"✓  Motorstoringslampje (MIL) UIT  –  {ms.DtcCount} bevestigde foutcode(s)";
+                lblMil.BackColor = ms.Mil ? Color.FromArgb(255, 228, 225) : Color.FromArgb(225, 245, 228);
+                lblMil.ForeColor = ms.Mil ? Color.Firebrick : Color.DarkGreen;
+                foreach (var m in ms.Monitors)
+                {
+                    var it = new ListViewItem(m.Name);
+                    it.SubItems.Add(!m.Supported ? "niet aanwezig" : m.Complete ? "✓ gereed" : "✗ niet gereed");
+                    it.ForeColor = !m.Supported ? Color.Gray : m.Complete ? Color.DarkGreen : Color.DarkOrange;
+                    lvReady.Items.Add(it);
+                }
+            }
+            lvReady.EndUpdate();
+        }
+
+        private async Task UpdateVoltageAsync()
+        {
+            if (elm == null) return;
+            var v = await elm.ReadVoltageAsync();
+            string txt = v.HasValue ? $"{v.Value:0.0} V" : "–";
+            stVoltage.Text = "Accu: " + txt;
+            if (info.TryGetValue("Accuspanning", out var l))
+                l.Text = v.HasValue ? $"{txt}  ({(v < 12.0 ? "laag" : v > 13.2 ? "motor draait / laadt" : "contact aan, motor uit")})" : "–";
+        }
+
+        private static string ObdStandard(byte b)
+        {
+            switch (b)
+            {
+                case 1: return "OBD-II (CARB, VS)";
+                case 2: return "OBD (EPA, VS)";
+                case 3: return "OBD en OBD-II";
+                case 4: return "OBD-I";
+                case 5: return "Geen OBD-norm";
+                case 6: return "EOBD (Europa)";
+                case 7: return "EOBD en OBD-II";
+                case 8: return "EOBD en OBD";
+                case 9: return "EOBD, OBD en OBD-II";
+                case 10: return "JOBD (Japan)";
+                case 11: return "JOBD en OBD-II";
+                case 12: return "JOBD en EOBD";
+                case 13: return "JOBD, EOBD en OBD-II";
+                case 17: return "EMD";
+                case 18: return "EMD+";
+                case 19: return "HD OBD-C";
+                case 20: return "HD OBD";
+                case 21: return "WWH OBD";
+                case 23: return "HD EOBD-I";
+                case 24: return "HD EOBD-I N";
+                case 25: return "HD EOBD-II";
+                case 26: return "HD EOBD-II N";
+                case 28: return "OBDBr-1 (Brazilië)";
+                case 29: return "OBDBr-2 (Brazilië)";
+                case 33: return "EOBD (Euro 6)";
+                default: return $"Code {b}";
+            }
+        }
+
+        private static string FuelType(byte b)
+        {
+            string[] t = { "Niet beschikbaar", "Benzine", "Methanol", "Ethanol", "Diesel", "LPG", "CNG", "Propaan", "Elektrisch",
+                           "Bi-fuel benzine", "Bi-fuel methanol", "Bi-fuel ethanol", "Bi-fuel LPG", "Bi-fuel CNG", "Bi-fuel propaan",
+                           "Bi-fuel elektrisch", "Bi-fuel benzine/elektrisch", "Hybride benzine", "Hybride ethanol", "Hybride diesel",
+                           "Hybride elektrisch", "Hybride gemengd", "Hybride regeneratief", "Bi-fuel diesel" };
+            return b < t.Length ? t[b] : $"Code {b}";
+        }
+
+        // ---------- Foutcodes ----------
+        private async Task ReadDtcsAsync()
+        {
+            var warnings = new List<string>();
+            var list = await obd.ReadAllDtcsAsync(w => warnings.Add(w));
+            lvDtc.BeginUpdate();
+            lvDtc.Items.Clear();
+            foreach (var d in list)
+            {
+                var it = new ListViewItem(d.Code) { Tag = d };
+                it.SubItems.Add(d.Kind);
+                it.SubItems.Add(DtcDatabase.SystemName(d.Code));
+                it.SubItems.Add(d.Description);
+                it.ForeColor = d.Kind == "Opgeslagen" ? Color.Firebrick : d.Kind == "Permanent" ? Color.Purple : Color.DarkOrange;
+                lvDtc.Items.Add(it);
+            }
+            if (list.Count == 0)
+            {
+                var it = new ListViewItem("—") { ForeColor = Color.DarkGreen };
+                it.SubItems.Add(""); it.SubItems.Add("");
+                it.SubItems.Add("Geen foutcodes gevonden.");
+                lvDtc.Items.Add(it);
+            }
+            lvDtc.EndUpdate();
+            string summary = $"{list.Count(d => d.Kind == "Opgeslagen")} opgeslagen, {list.Count(d => d.Kind == "In afwachting")} in afwachting, {list.Count(d => d.Kind == "Permanent")} permanent";
+            if (warnings.Count > 0) summary += "   (" + string.Join("; ", warnings) + ")";
+            SetStatus("Foutcodes: " + summary);
+            Log("Foutcodes gelezen: " + summary + (list.Count > 0 ? " → " + string.Join(", ", list.Select(d => d.Code)) : ""));
+
+            var ms = await obd.ReadMonitorStatusAsync();
+            if (ms != null)
+            {
+                lblMil.Text = ms.Mil ? $"⚠  Motorstoringslampje (MIL) AAN  –  {ms.DtcCount} bevestigde foutcode(s)" : $"✓  Motorstoringslampje (MIL) UIT  –  {ms.DtcCount} bevestigde foutcode(s)";
+                lblMil.BackColor = ms.Mil ? Color.FromArgb(255, 228, 225) : Color.FromArgb(225, 245, 228);
+                lblMil.ForeColor = ms.Mil ? Color.Firebrick : Color.DarkGreen;
+            }
+        }
+
+        private async Task ClearDtcsAsync()
+        {
+            var answer = MessageBox.Show(this,
+                "Weet je zeker dat je de foutcodes wilt wissen?\n\n" +
+                "Dit wist in de motorregeling:\n" +
+                "  • opgeslagen en wachtende foutcodes\n" +
+                "  • freeze-frame gegevens\n" +
+                "  • de status van alle readiness-monitors (keuringsgereedheid)\n\n" +
+                "Zet het contact AAN, maar laat de motor UIT staan.\n\n" +
+                "Is de oorzaak niet opgelost, dan komt de storing terug. Permanente codes kun je niet wissen; " +
+                "die verdwijnen pas als de auto zelf vaststelt dat de storing weg is.",
+                "Foutcodes wissen", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+            if (answer != DialogResult.Yes) return;
+
+            await StopLiveAsync();
+            bool ok = await obd.ClearDtcsAsync();
+            Log(ok ? "Foutcodes gewist (mode 04 bevestigd)." : "Wissen foutcodes niet bevestigd door de auto.");
+            if (ok)
+            {
+                await ReadDtcsAsync();
+                lvFreeze.Items.Clear();
+                MessageBox.Show(this, "De foutcodes zijn gewist.\n\nTip: start de motor en controleer of het storingslampje uit blijft.", "Foutcodes wissen", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            else
+            {
+                MessageBox.Show(this, "De auto heeft het wissen niet bevestigd.\n\nVeel auto's weigeren dit als de motor draait. " +
+                    "Zet de motor uit, het contact aan en probeer het opnieuw.", "Foutcodes wissen", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        }
+
+        private async Task ReadFreezeFrameAsync()
+        {
+            var (dtc, values) = await obd.ReadFreezeFrameAsync();
+            lvFreeze.BeginUpdate();
+            lvFreeze.Items.Clear();
+            if (dtc == null)
+            {
+                grpFreeze.Text = "Freeze frame: geen gegevens opgeslagen";
+            }
+            else
+            {
+                grpFreeze.Text = $"Freeze frame – vastgelegd bij foutcode {dtc} ({DtcDatabase.Describe(dtc)})";
+                foreach (var (def, v) in values)
+                {
+                    var it = new ListViewItem(def.Name);
+                    it.SubItems.Add(v.ToString(def.Format));
+                    it.SubItems.Add(def.Unit);
+                    lvFreeze.Items.Add(it);
+                }
+            }
+            lvFreeze.EndUpdate();
+        }
+
+        private void ExportReport()
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine("OBD-2 DIAGNOSERAPPORT");
+            sb.AppendLine("Datum: " + DateTime.Now.ToString("dd-MM-yyyy HH:mm"));
+            sb.AppendLine(new string('=', 60));
+            foreach (var kv in info) sb.AppendLine($"{kv.Key,-22}: {kv.Value.Text}");
+            sb.AppendLine();
+            sb.AppendLine(lblMil.Text);
+            sb.AppendLine();
+            sb.AppendLine("FOUTCODES");
+            sb.AppendLine(new string('-', 60));
+            foreach (ListViewItem it in lvDtc.Items)
+                sb.AppendLine($"{it.Text,-7} {it.SubItems[1].Text,-14} {it.SubItems[3].Text}");
+            if (lvDtc.Items.Count == 0) sb.AppendLine("(niet gelezen)");
+            sb.AppendLine();
+            sb.AppendLine(grpFreeze.Text.ToUpperInvariant());
+            sb.AppendLine(new string('-', 60));
+            foreach (ListViewItem it in lvFreeze.Items)
+                sb.AppendLine($"{it.Text,-42} {it.SubItems[1].Text,10} {it.SubItems[2].Text}");
+            sb.AppendLine();
+            sb.AppendLine("READINESS-MONITORS");
+            sb.AppendLine(new string('-', 60));
+            foreach (ListViewItem it in lvReady.Items)
+                sb.AppendLine($"{it.Text,-30} {it.SubItems[1].Text}");
+            SaveText(sb.ToString(), "obd-rapport");
+        }
+
+        // ---------- Live data ----------
+        private void FillPidList(bool defaults = false)
+        {
+            if (clbPids == null) return;
+            var prev = new HashSet<int>(clbPids.CheckedItems.Cast<PidDef>().Select(p => p.Pid));
+            bool useDefaults = defaults || prev.Count == 0;
+            clbPids.BeginUpdate();
+            clbPids.Items.Clear();
+            foreach (var def in Pids.All)
+            {
+                bool isSupported = supported.Contains(def.Pid);
+                if (supported.Count > 0 && !isSupported && !chkAllPids.Checked) continue;
+                bool check = useDefaults ? DefaultLivePids.Contains(def.Pid) && (supported.Count == 0 || isSupported) : prev.Contains(def.Pid);
+                clbPids.Items.Add(def, check);
+            }
+            clbPids.EndUpdate();
+        }
+
+        private async Task ToggleLiveAsync()
+        {
+            if (liveCts != null) { await StopLiveAsync(); return; }
+            liveTask = RunLiveAsync();
+            await liveTask;
+        }
+
+        private async Task StopLiveAsync()
+        {
+            if (liveCts == null) return;
+            liveCts.Cancel();
+            var t = liveTask;
+            if (t != null) { try { await t; } catch { } }
+        }
+
+        private void BuildLiveGrid(List<PidDef> defs)
+        {
+            grid.Rows.Clear();
+            liveItems.Clear();
+            int charted = 0;
+            foreach (var def in defs)
+            {
+                int i = grid.Rows.Add(charted < 2, $"{def.Pid:X2}", def.Name, "…", def.Unit, "", "");
+                charted++;
+                var series = new Series("s" + def.Pid) { ChartType = SeriesChartType.FastLine, BorderWidth = 2, XValueType = ChartValueType.Double };
+                liveItems.Add(new LiveItem { Def = def, Row = grid.Rows[i], Series = series });
+            }
+            RebuildChart();
+        }
+
+        private bool rebuildingChart;
+
+        private void RebuildChart()
+        {
+            if (rebuildingChart) return;
+            rebuildingChart = true;
+            try { RebuildChartCore(); } finally { rebuildingChart = false; }
+        }
+
+        private void RebuildChartCore()
+        {
+            chart.Series.Clear();
+            chart.ChartAreas.Clear();
+            int idx = 0;
+            foreach (var it in liveItems)
+            {
+                bool on = it.Row.Cells["Chart"].Value is bool b && b;
+                if (!on) continue;
+                if (idx >= 4)
+                {
+                    it.Row.Cells["Chart"].Value = false;
+                    continue;
+                }
+                var area = new ChartArea("a" + idx) { BackColor = Color.White };
+                area.AxisX.LabelStyle.Format = "0";
+                area.AxisX.MajorGrid.LineColor = Color.Gainsboro;
+                area.AxisY.MajorGrid.LineColor = Color.Gainsboro;
+                area.AxisX.IsMarginVisible = false;
+                area.AxisY.IsStartedFromZero = false;
+                area.AxisY.Title = it.Def.Unit;
+                area.AxisY.TitleFont = new Font("Segoe UI", 8F);
+                area.AxisY.TitleForeColor = Palette[idx];
+                area.AxisX.LabelStyle.Font = area.AxisY.LabelStyle.Font = new Font("Segoe UI", 8F);
+                area.AxisX.Title = idx == 0 ? "tijd (s)" : "";
+                chart.ChartAreas.Add(area);
+                it.Series.ChartArea = area.Name;
+                it.Series.Color = Palette[idx];
+                it.Series.LegendText = $"{it.Def.Name} [{it.Def.Unit}]";
+                chart.Series.Add(it.Series);
+                idx++;
+            }
+        }
+
+        private async Task RunLiveAsync()
+        {
+            var defs = clbPids.CheckedItems.Cast<PidDef>().ToList();
+            if (defs.Count == 0) { MessageBox.Show(this, "Vink eerst één of meer parameters aan in de lijst links.", "Live data"); return; }
+
+            StreamWriter csv = null;
+            if (chkCsv.Checked)
+            {
+                using (var dlg = new SaveFileDialog { Filter = "CSV-bestand (*.csv)|*.csv", FileName = $"obd-live-{DateTime.Now:yyyyMMdd-HHmmss}.csv" })
+                {
+                    if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                    csv = new StreamWriter(dlg.FileName, false, new UTF8Encoding(true));
+                }
+                string sep = CultureInfo.CurrentCulture.TextInfo.ListSeparator;
+                csv.WriteLine("Tijd" + sep + "Seconden" + sep + string.Join(sep, defs.Select(d => $"{d.Name} [{d.Unit}]")));
+            }
+
+            BuildLiveGrid(defs);
+            liveCts = new CancellationTokenSource();
+            var token = liveCts.Token;
+            btnLive.Text = "■  Stop";
+            btnLive.ForeColor = Color.Firebrick;
+            clbPids.Enabled = chkCsv.Enabled = chkAllPids.Enabled = false;
+            var sw = Stopwatch.StartNew();
+            Log($"Live data gestart: {defs.Count} parameters" + (csv != null ? " (met CSV-opname)" : ""));
+
+            try
+            {
+                while (!token.IsCancellationRequested && obd != null)
+                {
+                    long cycleStart = sw.ElapsedMilliseconds;
+                    var values = new string[liveItems.Count];
+                    for (int i = 0; i < liveItems.Count && !token.IsCancellationRequested; i++)
+                    {
+                        var it = liveItems[i];
+                        byte[] data = await obd.ReadPidAsync(it.Def.Pid);
+                        double t = sw.Elapsed.TotalSeconds;
+                        if (it.Def.TryDecode(data, out double v))
+                        {
+                            it.Min = Math.Min(it.Min, v);
+                            it.Max = Math.Max(it.Max, v);
+                            it.Row.Cells["Value"].Value = v.ToString(it.Def.Format);
+                            it.Row.Cells["Min"].Value = it.Min.ToString(it.Def.Format);
+                            it.Row.Cells["Max"].Value = it.Max.ToString(it.Def.Format);
+                            it.Series.Points.AddXY(t, v);
+                            if (it.Series.Points.Count > 600) it.Series.Points.RemoveAt(0);
+                            values[i] = v.ToString(it.Def.Format);
+                        }
+                        else
+                        {
+                            it.Row.Cells["Value"].Value = "geen data";
+                            values[i] = "";
+                        }
+                    }
+                    if (chart.ChartAreas.Count > 0)
+                        foreach (var a in chart.ChartAreas) a.RecalculateAxesScale();
+
+                    if (csv != null)
+                    {
+                        string sep = CultureInfo.CurrentCulture.TextInfo.ListSeparator;
+                        csv.WriteLine(DateTime.Now.ToString("HH:mm:ss.fff") + sep + sw.Elapsed.TotalSeconds.ToString("0.000") + sep + string.Join(sep, values));
+                    }
+
+                    long cycleMs = sw.ElapsedMilliseconds - cycleStart;
+                    lblRate.Text = $"Cyclus: {cycleMs} ms  –  {(cycleMs > 0 ? liveItems.Count * 1000.0 / cycleMs : 0):0.0} waarden/s" +
+                                   (csv != null ? "   ●  opname loopt" : "");
+                    int wait = (int)numInterval.Value - (int)cycleMs;
+                    if (wait > 0) { try { await Task.Delay(wait, token); } catch (TaskCanceledException) { } }
+                }
+            }
+            catch (Exception ex)
+            {
+                SetStatus("Live data gestopt: " + ex.Message);
+                Log("Live data gestopt: " + ex.Message);
+                if (obd == null) MessageBox.Show(this, "Live data gestopt: " + ex.Message, "Live data", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            finally
+            {
+                csv?.Dispose();
+                liveCts = null;
+                liveTask = null;
+                btnLive.Text = "▶  Start";
+                btnLive.ForeColor = SystemColors.ControlText;
+                btnLive.Enabled = obd != null;
+                clbPids.Enabled = chkCsv.Enabled = chkAllPids.Enabled = true;
+                Log("Live data gestopt.");
+            }
+        }
+
+        // ---------- Geavanceerd ----------
+        private static readonly string[] RiskyPrefixes = { "04", "08", "10", "11", "14", "27", "28", "2E", "2F", "31", "34", "35", "36", "37", "3B", "3D", "85", "ATPP", "ATBRD", "ATSD", "ATWS" };
+
+        private async Task SendTerminalAsync()
+        {
+            string cmd = txtCmd.Text.Trim();
+            if (cmd.Length == 0 || elm == null) return;
+            string compact = cmd.Replace(" ", "").ToUpperInvariant();
+            if (RiskyPrefixes.Any(p => compact.StartsWith(p)))
+            {
+                var a = MessageBox.Show(this,
+                    $"Het commando '{cmd}' kan iets in de auto of de adapter wijzigen (wissen, schrijven, resetten of een routine starten).\n\n" +
+                    "Weet je zeker dat je dit wilt versturen?", "Bevestigen", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+                if (a != DialogResult.Yes) return;
+            }
+            txtCmd.Clear();
+            termHistory.Remove(cmd);
+            termHistory.Add(cmd);
+            termHistoryPos = termHistory.Count;
+            AppendTerm("> " + cmd);
+            try
+            {
+                string resp = await elm.SendAsync(cmd, 10000);
+                AppendTerm(resp.Length == 0 ? "(leeg antwoord)" : resp);
+                if (compact.StartsWith("ATH") || compact.StartsWith("ATS") || compact.StartsWith("ATE") || compact.StartsWith("ATCAF"))
+                    AppendTerm("  ! Let op: deze instelling kan het uitlezen in de andere tabbladen verstoren. Verbind opnieuw om alles te herstellen.");
+            }
+            catch (Exception ex) { AppendTerm("!! " + ex.Message); }
+            AppendTerm("");
+        }
+
+        private async Task QuickAsync(string cmd, Control sender)
+        {
+            if (elm == null) return;
+            sender.Enabled = false;
+            try
+            {
+                AppendTerm("> " + cmd);
+                AppendTerm(await elm.SendAsync(cmd, 5000));
+                AppendTerm("");
+            }
+            catch (Exception ex) { AppendTerm("!! " + ex.Message); }
+            finally { sender.Enabled = elm != null; }
+        }
+
+        private async Task ScanEcusAsync()
+        {
+            await StopLiveAsync();
+            lbEcus.Items.Clear();
+            var ecus = await obd.ScanEcusAsync();
+            foreach (var e in ecus) lbEcus.Items.Add(e);
+            if (ecus.Count == 0) lbEcus.Items.Add("Geen regelmodules gevonden.");
+            AppendTerm($"Regelmodules die op OBD antwoorden: {ecus.Count}");
+            foreach (var e in ecus) AppendTerm("   " + e);
+            AppendTerm("");
+        }
+
+        private async Task ReadDidAsync()
+        {
+            await StopLiveAsync();
+            txtDidResult.Text = "Bezig...";
+            txtDidResult.Text = await obd.ReadDidAsync(txtHeader.Text.Trim(), txtDid.Text.Trim());
+        }
+
+        private void AppendTerm(string text)
+        {
+            txtTerm.AppendText(text.Replace("\r\n", "\n").Replace("\r", "\n").Replace("\n", "\r\n") + "\r\n");
+        }
+
+        // =====================================================================
+        //  Log, status en instellingen
+        // =====================================================================
+        private void OnTraffic(bool tx, string text)
+        {
+            if (!logAllTraffic) return;
+            logQueue.Enqueue($"{DateTime.Now:HH:mm:ss.fff} {(tx ? ">>" : "<<")} {text.Replace("\r\n", " ⏎ ")}");
+        }
+
+        private void Log(string text) => logQueue.Enqueue($"{DateTime.Now:HH:mm:ss.fff} ** {text}");
+
+        private void FlushLog()
+        {
+            if (logQueue.IsEmpty || txtLog == null) return;
+            var sb = new StringBuilder();
+            while (logQueue.TryDequeue(out var line)) sb.AppendLine(line);
+            if (txtLog.TextLength > 400000) txtLog.Text = txtLog.Text.Substring(txtLog.TextLength - 200000);
+            txtLog.AppendText(sb.ToString());
+        }
+
+        private void SetStatus(string text)
+        {
+            if (InvokeRequired) { BeginInvoke(new Action<string>(SetStatus), text); return; }
+            stState.Text = text;
+        }
+
+        private void SaveText(string text, string baseName)
+        {
+            using (var dlg = new SaveFileDialog { Filter = "Tekstbestand (*.txt)|*.txt", FileName = $"{baseName}-{DateTime.Now:yyyyMMdd-HHmmss}.txt" })
+            {
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                File.WriteAllText(dlg.FileName, text, Encoding.UTF8);
+                SetStatus("Opgeslagen: " + dlg.FileName);
+            }
+        }
+
+        private static string SettingsFile => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "OBD2Scanner", "instellingen.txt");
+
+        private void LoadSettings()
+        {
+            try
+            {
+                if (!File.Exists(SettingsFile)) return;
+                var d = File.ReadAllLines(SettingsFile).Select(l => l.Split(new[] { '=' }, 2)).Where(p => p.Length == 2).ToDictionary(p => p[0], p => p[1]);
+                if (d.TryGetValue("poort", out var port))
+                {
+                    int i = cbPort.Items.Cast<object>().ToList().FindIndex(o => (o as PortItem)?.Port == port);
+                    if (i >= 0) cbPort.SelectedIndex = i;
+                }
+                if (d.TryGetValue("baud", out var baud) && int.TryParse(baud, out int bi) && bi < cbBaud.Items.Count) cbBaud.SelectedIndex = bi;
+                if (d.TryGetValue("protocol", out var pr) && int.TryParse(pr, out int pi) && pi < cbProtocol.Items.Count) cbProtocol.SelectedIndex = pi;
+                if (d.TryGetValue("demo", out var demo)) chkDemo.Checked = demo == "1";
+            }
+            catch { }
+        }
+
+        private void SaveSettings()
+        {
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(SettingsFile));
+                File.WriteAllLines(SettingsFile, new[]
+                {
+                    "poort=" + ((cbPort.SelectedItem as PortItem)?.Port ?? ""),
+                    "baud=" + cbBaud.SelectedIndex,
+                    "protocol=" + cbProtocol.SelectedIndex,
+                    "demo=" + (chkDemo.Checked ? "1" : "0")
+                });
+            }
+            catch { }
+        }
+    }
+}

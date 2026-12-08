@@ -1,0 +1,341 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.IO.Ports;
+using System.Linq;
+using System.Text;
+using System.Threading;
+
+namespace OBD2Scanner
+{
+    /// <summary>Fysieke verbinding met een ELM327-compatibele adapter.</summary>
+    public interface IObdLink : IDisposable
+    {
+        string Description { get; }
+        bool IsOpen { get; }
+        /// <summary>Stuurt een commando en geeft de ruwe tekst terug tot aan de '&gt;' prompt.</summary>
+        string Exchange(string command, int timeoutMs);
+    }
+
+    /// <summary>
+    /// Seriële verbinding. Werkt voor USB-adapters (virtuele COM-poort) én voor
+    /// Bluetooth-adapters (klassiek Bluetooth/SPP: na koppelen in Windows verschijnt een COM-poort).
+    /// </summary>
+    public sealed class SerialLink : IObdLink
+    {
+        private readonly SerialPort port;
+
+        private SerialLink(string portName, int baud)
+        {
+            port = new SerialPort(portName, baud, Parity.None, 8, StopBits.One)
+            {
+                Handshake = Handshake.None,
+                ReadTimeout = 100,
+                WriteTimeout = 3000,
+                Encoding = Encoding.ASCII,
+                NewLine = "\r",
+                DtrEnable = true,
+                RtsEnable = true
+            };
+        }
+
+        public string Description => $"{port.PortName} @ {port.BaudRate} baud";
+        public bool IsOpen => port.IsOpen;
+
+        public static readonly int[] AutoBaudRates = { 38400, 9600, 115200, 57600, 230400, 500000 };
+
+        /// <summary>Opent de poort en zoekt (indien baud = 0) automatisch de juiste baudrate.</summary>
+        public static SerialLink OpenAuto(string portName, int baud, Action<string> status)
+        {
+            int[] rates = baud > 0 ? new[] { baud } : AutoBaudRates;
+            foreach (int rate in rates)
+            {
+                status?.Invoke($"Adapter zoeken op {portName} @ {rate} baud...");
+                var link = new SerialLink(portName, rate);
+                try
+                {
+                    link.port.Open();
+                }
+                catch (Exception ex)
+                {
+                    link.Dispose();
+                    throw new IOException($"Kan {portName} niet openen: {ex.Message}\n\n" +
+                        "Controleer of de adapter is aangesloten/gekoppeld en of geen ander programma de poort gebruikt.", ex);
+                }
+
+                try
+                {
+                    link.Prime();
+                    for (int attempt = 0; attempt < 2; attempt++)
+                    {
+                        string r = link.SafeExchange("ATI", 1500).ToUpperInvariant();
+                        if (r.Contains("ELM") || r.Contains("STN") || r.Contains("OBD") || r.Contains("VLINK"))
+                            return link;
+                    }
+                }
+                catch { /* volgende baudrate proberen */ }
+                link.Dispose();
+            }
+            throw new IOException($"Geen ELM327-adapter gevonden op {portName}.\n\n" +
+                "Tips:\n• Kies de juiste COM-poort (bij Bluetooth zijn er vaak twee: probeer beide).\n" +
+                "• Laat de baudrate op 'Automatisch' staan.\n• Controleer of het lampje van de adapter brandt (contact aan of motor draait).");
+        }
+
+        private void Prime()
+        {
+            // Eventuele halve invoer in de adapter afbreken.
+            port.DiscardInBuffer();
+            port.Write("\r");
+            Thread.Sleep(300);
+            port.DiscardInBuffer();
+        }
+
+        private string SafeExchange(string cmd, int timeout)
+        {
+            try { return Exchange(cmd, timeout); } catch (TimeoutException) { return ""; }
+        }
+
+        public string Exchange(string command, int timeoutMs)
+        {
+            if (!port.IsOpen) throw new IOException("De seriële poort is gesloten.");
+            if (port.BytesToRead > 0) port.DiscardInBuffer();
+
+            port.Write(command + "\r");
+
+            var sb = new StringBuilder();
+            var sw = Stopwatch.StartNew();
+            var buf = new byte[512];
+            while (sw.ElapsedMilliseconds < timeoutMs)
+            {
+                int available = port.BytesToRead;
+                if (available == 0) { Thread.Sleep(2); continue; }
+                int n = port.Read(buf, 0, Math.Min(buf.Length, available));
+                for (int i = 0; i < n; i++)
+                {
+                    char c = (char)buf[i];
+                    if (c == '\0') continue;
+                    if (c == '>') return sb.ToString();
+                    sb.Append(c);
+                }
+            }
+
+            // Time-out: even wachten op een late prompt zodat het volgende commando niet vervuild raakt.
+            Thread.Sleep(200);
+            try { port.DiscardInBuffer(); } catch { }
+            throw new TimeoutException("Geen antwoord van de adapter binnen " + timeoutMs + " ms. Ontvangen: " + sb);
+        }
+
+        public void Dispose()
+        {
+            try { if (port.IsOpen) port.Close(); } catch { }
+            port.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Gesimuleerde auto + adapter. Hiermee kun je de app uitproberen zonder auto.
+    /// </summary>
+    public sealed class SimulatorLink : IObdLink
+    {
+        private bool open = true, echo = true, headers = false, spaces = true;
+        private readonly List<string> stored = new List<string> { "P0133", "P0420" };
+        private readonly List<string> pending = new List<string> { "P0171" };
+        private readonly List<string> permanent = new List<string> { "P0420" };
+        private readonly Stopwatch clock = Stopwatch.StartNew();
+        private readonly Random rnd = new Random();
+        private const string Vin = "WVWZZZ1KZ6W123456";
+
+        private static readonly HashSet<int> Supported = new HashSet<int>
+        {
+            0x01, 0x03, 0x04, 0x05, 0x06, 0x07, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x11, 0x13, 0x14, 0x15,
+            0x1C, 0x1F, 0x20, 0x21, 0x2F, 0x30, 0x31, 0x33, 0x34, 0x40, 0x42, 0x44, 0x46, 0x49, 0x4A, 0x5C
+        };
+
+        public string Description => "Demo-modus (gesimuleerde auto)";
+        public bool IsOpen => open;
+        public void Dispose() => open = false;
+
+        public string Exchange(string command, int timeoutMs)
+        {
+            if (!open) throw new IOException("Simulator gesloten.");
+            Thread.Sleep(20 + rnd.Next(25));
+            string c = command.Replace(" ", "").ToUpperInvariant();
+            string resp = c.StartsWith("AT") ? HandleAt(c) : HandleObd(c);
+            return (echo ? command + "\r" : "") + resp + "\r\r";
+        }
+
+        private string HandleAt(string c)
+        {
+            switch (c)
+            {
+                case "ATZ": echo = true; headers = false; spaces = true; return "\rELM327 v1.5 (demo)";
+                case "ATI": return "ELM327 v1.5 (demo)";
+                case "AT@1": return "OBDII to RS232 Interpreter (demo)";
+                case "ATE0": echo = false; return "OK";
+                case "ATE1": echo = true; return "OK";
+                case "ATH0": headers = false; return "OK";
+                case "ATH1": headers = true; return "OK";
+                case "ATS0": spaces = false; return "OK";
+                case "ATS1": spaces = true; return "OK";
+                case "ATRV": return (12.4 + rnd.NextDouble() * 0.3).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "V";
+                case "ATDPN": return "A6";
+                case "ATDP": return "AUTO, ISO 15765-4 (CAN 11/500)";
+                default: return "OK";
+            }
+        }
+
+        private double T => clock.Elapsed.TotalSeconds;
+
+        private string HandleObd(string c)
+        {
+            if (c.Length < 2 || c.Length % 2 != 0) return "?";
+            byte mode;
+            try { mode = Convert.ToByte(c.Substring(0, 2), 16); } catch { return "?"; }
+
+            switch (mode)
+            {
+                case 0x01:
+                {
+                    if (c.Length < 4) return "NO DATA";
+                    int pid = Convert.ToInt32(c.Substring(2, 2), 16);
+                    var data = PidData(pid);
+                    if (data == null) return "NO DATA";
+                    var msg = new List<byte> { 0x41, (byte)pid }; msg.AddRange(data);
+                    var text = Frame(msg.ToArray());
+                    if (headers && pid == 0x00) text += "\r" + "7E9 06 41 00 98 18 80 01";
+                    return text;
+                }
+                case 0x02:
+                {
+                    if (c.Length < 4) return "NO DATA";
+                    int pid = Convert.ToInt32(c.Substring(2, 2), 16);
+                    if (stored.Count == 0) return "NO DATA";
+                    byte[] data = pid == 0x02 ? DtcBytes(stored[0]) : PidData(pid);
+                    if (data == null) return "NO DATA";
+                    var msg = new List<byte> { 0x42, (byte)pid, 0x00 }; msg.AddRange(data);
+                    return Frame(msg.ToArray());
+                }
+                case 0x03: return DtcResponse(0x43, stored);
+                case 0x07: return DtcResponse(0x47, pending);
+                case 0x0A: return DtcResponse(0x4A, permanent);
+                case 0x04: stored.Clear(); pending.Clear(); return Frame(new byte[] { 0x44 });
+                case 0x09:
+                {
+                    int pid = c.Length >= 4 ? Convert.ToInt32(c.Substring(2, 2), 16) : 0;
+                    string s = pid == 0x02 ? Vin : pid == 0x0A ? "ECM\0-EngineControl" : pid == 0x04 ? "DEMO-CAL-0815" : null;
+                    if (pid == 0x00) return Frame(new byte[] { 0x49, 0x00, 0x55, 0x40, 0x00, 0x00 });
+                    if (s == null) return "NO DATA";
+                    var msg = new List<byte> { 0x49, (byte)pid, 0x01 }; msg.AddRange(Encoding.ASCII.GetBytes(s));
+                    return Frame(msg.ToArray());
+                }
+                case 0x22:
+                {
+                    if (c == "22F190")
+                    {
+                        var msg = new List<byte> { 0x62, 0xF1, 0x90 }; msg.AddRange(Encoding.ASCII.GetBytes(Vin));
+                        return Frame(msg.ToArray());
+                    }
+                    return Frame(new byte[] { 0x7F, 0x22, 0x31 });
+                }
+                default:
+                    return "NO DATA";
+            }
+        }
+
+        private string DtcResponse(byte head, List<string> codes)
+        {
+            var msg = new List<byte> { head, (byte)codes.Count };
+            foreach (var code in codes) msg.AddRange(DtcBytes(code));
+            return Frame(msg.ToArray());
+        }
+
+        private static byte[] DtcBytes(string code)
+        {
+            int sys = "PCBU".IndexOf(code[0]);
+            int v = Convert.ToInt32(code.Substring(1), 16); // 4 hex digits, first is 0-3
+            int a = (sys << 6) | (v >> 8);
+            return new[] { (byte)a, (byte)(v & 0xFF) };
+        }
+
+        private string Hex(IEnumerable<byte> bytes) => string.Join(spaces ? " " : "", bytes.Select(b => b.ToString("X2")));
+
+        /// <summary>Formatteert een antwoord zoals een ELM327 op CAN doet (incl. multi-frame).</summary>
+        private string Frame(byte[] payload)
+        {
+            if (payload.Length <= 7)
+                return (headers ? "7E8 " + payload.Length.ToString("X2") + (spaces ? " " : "") : "") + Hex(payload);
+
+            var sb = new StringBuilder();
+            sb.Append(payload.Length.ToString("X3")).Append('\r');
+            sb.Append("0: ").Append(Hex(payload.Take(6))).Append('\r');
+            int idx = 6, seq = 1;
+            while (idx < payload.Length)
+            {
+                var chunk = payload.Skip(idx).Take(7).ToList();
+                while (chunk.Count < 7) chunk.Add(0xAA);
+                sb.Append((seq & 0xF).ToString("X")).Append(": ").Append(Hex(chunk)).Append('\r');
+                idx += 7; seq++;
+            }
+            return sb.ToString().TrimEnd('\r');
+        }
+
+        private byte[] Mask(int baseP)
+        {
+            uint mask = 0;
+            for (int i = 1; i <= 32; i++)
+                if (Supported.Contains(baseP + i)) mask |= 1u << (32 - i);
+            return new[] { (byte)(mask >> 24), (byte)(mask >> 16), (byte)(mask >> 8), (byte)mask };
+        }
+
+        private byte[] PidData(int pid)
+        {
+            if (pid % 0x20 == 0) return pid == 0 || Supported.Contains(pid) ? Mask(pid) : null;
+            if (!Supported.Contains(pid)) return null;
+
+            double t = T;
+            double rpm = 800 + 2200 * (1 + Math.Sin(t / 6.0)) / 2 + rnd.Next(-25, 25);
+            double load = 18 + 50 * (rpm - 800) / 2200;
+            double speed = Math.Max(0, 55 + 55 * Math.Sin(t / 12.0));
+            double coolant = Math.Min(91, 18 + t * 1.5);
+            double throttle = 14 + load * 0.8;
+            byte B(double v) => (byte)Math.Max(0, Math.Min(255, Math.Round(v)));
+            byte[] W(double v) { int x = (int)Math.Max(0, Math.Min(65535, Math.Round(v))); return new[] { (byte)(x >> 8), (byte)x }; }
+
+            switch (pid)
+            {
+                case 0x01: return new byte[] { (byte)((stored.Count > 0 ? 0x80 : 0) | stored.Count), 0x07, 0x65, 0x04 };
+                case 0x03: return new byte[] { 0x02, 0x00 };
+                case 0x04: return new[] { B(load * 255 / 100) };
+                case 0x05: return new[] { B(coolant + 40) };
+                case 0x06: return new[] { B(128 + rnd.Next(-6, 7)) };
+                case 0x07: return new[] { B(134) };
+                case 0x0B: return new[] { B(30 + load * 0.7) };
+                case 0x0C: return W(rpm * 4);
+                case 0x0D: return new[] { B(speed) };
+                case 0x0E: return new[] { B((12 + rnd.NextDouble() * 4 + 64) * 2) };
+                case 0x0F: return new[] { B(24 + 40) };
+                case 0x10: return W((2.5 + (rpm - 800) / 90.0 * load / 25) * 100);
+                case 0x11: return new[] { B(throttle * 255 / 100) };
+                case 0x13: return new byte[] { 0x33 };
+                case 0x14: return new[] { B((0.45 + 0.4 * Math.Sin(t * 3)) * 200), B(128) };
+                case 0x15: return new[] { B(0.70 * 200), (byte)0xFF };
+                case 0x1C: return new byte[] { 0x06 };
+                case 0x1F: return W(t);
+                case 0x21: return W(132);
+                case 0x2F: return new[] { B(62 * 255 / 100.0) };
+                case 0x30: return new byte[] { 3 };
+                case 0x31: return W(1520);
+                case 0x33: return new byte[] { 101 };
+                case 0x34: { var l = W((1.0 + 0.03 * Math.Sin(t * 2)) * 32768); return new[] { l[0], l[1], (byte)0x80, (byte)0x00 }; }
+                case 0x42: return W(14.1 * 1000 + rnd.Next(-50, 50));
+                case 0x44: return W(32768);
+                case 0x46: return new[] { B(12 + 40) };
+                case 0x49: return new[] { B(throttle * 0.9 * 255 / 100) };
+                case 0x4A: return new[] { B(throttle * 0.45 * 255 / 100) };
+                case 0x5C: return new[] { B(coolant - 4 + 40) };
+                default: return null;
+            }
+        }
+    }
+}
