@@ -59,6 +59,12 @@ $tabs.SelectedTab = (F 'pageLive'); Pump 300
 $live = M 'ToggleLiveAsync'
 Pump 10000
 Shot "3-livedata.png"
+M 'PopOutChart'; Pump 3000
+$cw = F 'chartWindow'
+$bmp = New-Object Drawing.Bitmap $cw.Width, $cw.Height; $cw.DrawToBitmap($bmp, (New-Object Drawing.Rectangle 0, 0, $cw.Width, $cw.Height)); $bmp.Save("$OutDir\3b-grafiek-venster.png"); $bmp.Dispose()
+"Grafiekvenster: open=" + ($cw -ne $null) + ", grafiek in venster=" + ((F 'chart').Parent -eq $cw) + ", tabel volle hoogte=" + (F 'liveSplit').Panel2Collapsed
+$cw.Close(); Pump 500
+"Na sluiten: grafiek terug=" + ((F 'chart').Parent -eq (F 'liveSplit').Panel2) + ", knop=" + (F 'btnChartPopup').Text
 Wait (M 'StopLiveAsync'); Wait $live
 "Live: " + (F 'lblRate').Text
 $tabs.SelectedTab = (F 'pageGarage'); M 'FillGarageList' @($gv); Pump 300
@@ -79,6 +85,7 @@ $form.Close(); Pump 2000
 "Fouten tijdens test: " + $global:uiErrors.Count
 $global:uiErrors | Select-Object -First 3 | % { ($_ -split "`n" | Select-Object -First 8) -join "`n" }
 "klaar"
+
 
 
 

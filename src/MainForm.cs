@@ -842,6 +842,44 @@ namespace OBD2Scanner
         }
 
         // ---------------- Live data ----------------
+        private SplitContainer liveSplit;
+        private Button btnChartPopup;
+        private Form chartWindow;
+
+        /// <summary>Zet de live-grafiek in een eigen, vrij te vergroten venster; bij sluiten gaat hij terug.</summary>
+        private void PopOutChart()
+        {
+            var w = new Form
+            {
+                Text = Lang.T("Live data – grafiek"), Icon = Icon, Font = Font, StartPosition = FormStartPosition.CenterScreen,
+                Size = new Size(S(1100), S(700)), MinimumSize = new Size(S(400), S(300)), Owner = this, ShowInTaskbar = true
+            };
+            var chkTop = new CheckBox { Text = "Altijd bovenop", AutoSize = true, Margin = new Padding(S(8), S(8), S(8), 0) };
+            chkTop.CheckedChanged += (s, e) => w.TopMost = chkTop.Checked;
+            var btnBack = new Button { Text = "Terug naar hoofdvenster ↙", AutoSize = true, Height = S(30), Margin = new Padding(S(3)) };
+            btnBack.Click += (s, e) => w.Close();
+            var hint = new Label { Text = "Kies in de tabel (kolom 'Grafiek') welke waarden je ziet. Maximaliseren of naar een tweede scherm slepen kan gewoon.", AutoSize = true, ForeColor = Color.DimGray, Margin = new Padding(S(8), S(9), 0, 0) };
+            var bar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(S(4)) };
+            bar.Controls.AddRange(new Control[] { btnBack, chkTop, hint });
+
+            liveSplit.Panel2.Controls.Remove(chart);
+            w.Controls.Add(chart);
+            w.Controls.Add(bar);
+            liveSplit.Panel2Collapsed = true;          // tabel krijgt de volle hoogte
+            btnChartPopup.Text = "Grafiek terughalen ↙";
+            w.FormClosed += (s, e) =>
+            {
+                w.Controls.Remove(chart);
+                liveSplit.Panel2.Controls.Add(chart);
+                liveSplit.Panel2Collapsed = false;
+                btnChartPopup.Text = "Grafiek in apart venster ↗";
+                chartWindow = null;
+            };
+            chartWindow = w;
+            Lang.Apply(w);
+            w.Show();
+        }
+
         private TabPage BuildLivePage()
         {
             var page = new TabPage("Live data") { Padding = new Padding(S(6)) };
@@ -888,13 +926,22 @@ namespace OBD2Scanner
             chart = new SafeChart { Dock = DockStyle.Fill, BackColor = Color.White };
             chart.Legends.Add(new Legend("L") { Docking = Docking.Top, Alignment = StringAlignment.Center, Font = new Font("Segoe UI", 9F), IsDockedInsideChartArea = false });
 
-            var split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal };
+            var split = liveSplit = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal };
             split.Panel1.Controls.Add(grid);
             split.Panel2.Controls.Add(chart);
             split.SizeChanged += (s, e) => { if (split.Height > S(300) && split.SplitterDistance < S(150)) split.SplitterDistance = (int)(split.Height * 0.45); };
+            chart.DoubleClick += (s, e) => { if (chartWindow == null) PopOutChart(); };
+
+            btnChartPopup = Btn("Grafiek in apart venster ↗", b => { if (chartWindow == null) PopOutChart(); else chartWindow.Close(); return Task.CompletedTask; }, needsConn: false);
+            btnChartPopup.Dock = DockStyle.Right;
+            new ToolTip().SetToolTip(btnChartPopup, Lang.T("Toont de grafiek in een eigen venster dat je groot kunt maken of op een tweede scherm kunt zetten. Dubbelklikken op de grafiek kan ook."));
+            var topRow = new Panel { Dock = DockStyle.Top, Height = S(34) };
+            lblRate.Dock = DockStyle.Fill;
+            topRow.Controls.Add(lblRate);
+            topRow.Controls.Add(btnChartPopup);
 
             var right = new Panel { Dock = DockStyle.Fill };
-            Stack(right, split, lblRate);
+            Stack(right, split, topRow);
 
             page.Controls.Add(right);
             page.Controls.Add(left);
@@ -2332,6 +2379,7 @@ namespace OBD2Scanner
         }
     }
 }
+
 
 
 

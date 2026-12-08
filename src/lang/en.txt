@@ -1071,3 +1071,10 @@ VW-groep (UDS, ±2012+)	VW group (UDS, ±2012+)
 4 en 5	4 and 5
 gereed.	done.
 fout –	error –
+Grafiek in apart venster ↗	Chart in separate window ↗
+Grafiek terughalen ↙	Bring chart back ↙
+Live data – grafiek	Live data – chart
+Altijd bovenop	Always on top
+Terug naar hoofdvenster ↙	Back to main window ↙
+Kies in de tabel (kolom 'Grafiek') welke waarden je ziet. Maximaliseren of naar een tweede scherm slepen kan gewoon.	Choose in the table (column 'Chart') which values you see. You can maximise the window or drag it to a second screen.
+Toont de grafiek in een eigen venster dat je groot kunt maken of op een tweede scherm kunt zetten. Dubbelklikken op de grafiek kan ook.	Shows the chart in its own window that you can enlarge or move to a second screen. Double-clicking the chart works too.
