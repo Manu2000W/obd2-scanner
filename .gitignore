@@ -4,3 +4,6 @@ src/obj/
 .vs/
 # De .exe gaat als download in een GitHub Release, niet in de broncode
 /OBD2Scanner.exe
+
+# Lokale software van derden (niet publiceren)
+/Database Toyota/
