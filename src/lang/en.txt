@@ -1078,3 +1078,44 @@ Altijd bovenop	Always on top
 Terug naar hoofdvenster ↙	Back to main window ↙
 Kies in de tabel (kolom 'Grafiek') welke waarden je ziet. Maximaliseren of naar een tweede scherm slepen kan gewoon.	Choose in the table (column 'Chart') which values you see. You can maximise the window or drag it to a second screen.
 Toont de grafiek in een eigen venster dat je groot kunt maken of op een tweede scherm kunt zetten. Dubbelklikken op de grafiek kan ook.	Shows the chart in its own window that you can enlarge or move to a second screen. Double-clicking the chart works too.
+BMW DS2 (K+DCAN-kabel)	BMW DS2 (K+DCAN cable)
+Kabel-poort:	Cable port:
+Alleen aanzetten als jouw kabel anders niet reageert (sommige kabels gebruiken DTR/RTS).	Only enable if your cable does not respond otherwise (some cables use DTR/RTS).
+Modules zoeken + foutgeheugen lezen	Search modules + read fault memory
+Foutgeheugen opnieuw lezen	Read fault memory again
+Foutgeheugen wissen…	Clear fault memory…
+Foutgeheugen wissen	Clear fault memory
+Adres	Address
+Identificatie	Identification
+Foutgeheugen	Fault memory
+Voor BMW's met DS2 (ronde 20-polige stekker, bv. E36/E38/E39 tot ±2000; ook diverse modellen tot ±2006).	For BMWs with DS2 (round 20-pin connector, e.g. E36/E38/E39 up to ±2000; also various models up to ±2006).
+Nodig: een K+DCAN- of KKL-kabel (USB, FTDI-chip; bij K+DCAN de schakelaar op K-line) en bij een ronde stekker het 20→16-verloopstuk.	Required: a K+DCAN or KKL cable (USB, FTDI chip; on a K+DCAN cable set the switch to K-line) and, for a round connector, the 20→16 adapter.
+Dit gebruikt een eigen COM-poort: verbind bovenin dus niet met dezelfde poort.	This uses its own COM port: do not connect to the same port at the top.
+Foutcodes worden als ruwe data getoond: de opbouw en teksten verschillen per regeleenheid. Modulenamen zijn een indicatie. Er wordt niets gecodeerd of ingesteld.	Fault codes are shown as raw data: the layout and texts differ per control unit. Module names are an indication. Nothing is coded or changed.
+Kies eerst de COM-poort van de kabel.	Choose the cable's COM port first.
+Deze poort is al in gebruik door de verbinding bovenin. Verbreek die eerst.	This port is already used by the connection at the top. Disconnect that first.
+Verbonden. Contact AAN en klik op 'Modules zoeken'.	Connected. Ignition ON and click 'Search modules'.
+Geen modules gevonden. Contact aan? Kabel op K-line? Probeer eventueel DTR/RTS.	No modules found. Ignition on? Cable set to K-line? Optionally try DTR/RTS.
+Foutgeheugen lezen:	Reading fault memory:
+{0} module(s), {1} met fouten	{0} module(s), {1} with faults
+Klik eerst in de lijst op de module die je wilt wissen.	First click the module you want to clear in the list.
+Foutgeheugen wissen van {0}?	Clear the fault memory of {0}?
+Contact AAN, motor UIT. Is de oorzaak niet opgelost, dan komt de fout terug.	Ignition ON, engine OFF. If the cause is not fixed, the fault will return.
+{0}: foutgeheugen gewist.	{0}: fault memory cleared.
+Verbind eerst met de kabel (of vink Demo aan).	Connect to the cable first (or tick Demo).
+Nog niet gezocht. Klik op 'Modules zoeken + foutgeheugen lezen'.	Not searched yet. Click 'Search modules + read fault memory'.
+Geen fouten	No faults
+{0} fout(en)? – ruwe data: {1}	{0} fault(s)? – raw data: {1}
+ruwe data:	raw data:
+geen antwoord	no response
+Algemene module / centrale vergrendeling (GM/ZKE)	General module / central locking (GM/ZKE)
+Motor (DME/DDE)	Engine (DME/DDE)
+Motor 2 (DME, V12/2e regeleenheid)	Engine 2 (DME, V12/2nd control unit)
+Startonderbreker (EWS)	Immobiliser (EWS)
+Remmen (ABS/ASC/DSC)	Brakes (ABS/ASC/DSC)
+Instrumentenpaneel (IKE/KOMBI)	Instrument cluster (IKE/KOMBI)
+Airbag (MRS)	Airbag (MRS)
+Lichtmodule (LCM/LSZ)	Light module (LCM/LSZ)
+Demo-modus (gesimuleerde BMW E39, DS2)	Demo mode (simulated BMW E39, DS2)
+
+Daarvoor heb je een USB-kabel met FTDI-chip nodig (vaak 'K+DCAN-kabel' genoemd): zie het tabblad 'BMW DS2 (K+DCAN-kabel)'.	For those you need a USB cable with an FTDI chip (often called a 'K+DCAN cable'): see the 'BMW DS2 (K+DCAN cable)' tab.

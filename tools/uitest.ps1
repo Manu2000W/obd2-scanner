@@ -55,6 +55,12 @@ $toy = F 'pageToyota'; $toy.Parent.SelectedTab = $toy; Pump 300
 Shot "7-lexus-toyota.png"
 $bmw = F 'pageBmw'; $bmw.Parent.SelectedTab = $bmw; Pump 300
 Shot "8-bmw.png"
+$d = F 'pageDs2'; $d.Parent.SelectedTab = $d; Pump 300
+(F 'chkDs2Demo').Checked = $true; M 'ConnectDs2'; Pump 200
+Wait (M 'RunDs2Async' @([Func[Threading.Tasks.Task]] { M 'ScanDs2Async' })) 60000; Pump 300
+"DS2: " + (F 'lvDs2').Items.Count + " rijen, " + (F 'lblDs2').Text
+Shot "11-bmw-ds2.png"
+M 'DisconnectDs2'
 $tabs.SelectedTab = (F 'pageLive'); Pump 300
 $live = M 'ToggleLiveAsync'
 Pump 10000
@@ -85,6 +91,7 @@ $form.Close(); Pump 2000
 "Fouten tijdens test: " + $global:uiErrors.Count
 $global:uiErrors | Select-Object -First 3 | % { ($_ -split "`n" | Select-Object -First 8) -join "`n" }
 "klaar"
+
 
 
 

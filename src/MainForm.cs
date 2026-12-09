@@ -152,6 +152,7 @@ namespace OBD2Scanner
                     liveCts?.Cancel();
                     elm.Dispose();
                 }
+                ds2?.Dispose();
                 await Task.CompletedTask;
             };
         }
@@ -590,8 +591,227 @@ namespace OBD2Scanner
             var inner = new TabControl { Dock = DockStyle.Fill, Padding = new Point(S(12), S(4)) };
             inner.TabPages.Add(pageToyota = BuildToyotaPage());
             inner.TabPages.Add(pageBmw = BuildBmwPage());
+            inner.TabPages.Add(pageDs2 = BuildDs2Page());
             page.Controls.Add(inner);
             return page;
+        }
+
+        // ---------------- BMW DS2 via K+DCAN-kabel ----------------
+        private TabPage pageDs2;
+        private Ds2Client ds2;
+        private List<Ds2Module> ds2Modules = new List<Ds2Module>();
+        private CancellationTokenSource ds2Cts;
+        private ComboBox cbDs2Port;
+        private CheckBox chkDs2Demo, chkDs2Dtr, chkDs2Rts, chkDs2Quick;
+        private Button btnDs2Connect, btnDs2Stop;
+        private readonly List<Control> ds2NeedConn = new List<Control>();
+        private ListView lvDs2;
+        private ProgressBar pbDs2;
+        private Label lblDs2;
+
+        private TabPage BuildDs2Page()
+        {
+            var page = new TabPage("BMW DS2 (K+DCAN-kabel)") { Padding = new Padding(S(6)) };
+            cbDs2Port = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = S(300), Margin = new Padding(S(3), S(6), 0, 0) };
+            var btnPorts = new Button { Text = "↻", Width = S(32), Height = S(25), Margin = new Padding(S(3), S(5), 0, 0) };
+            btnPorts.Click += (s, e) => FillDs2Ports();
+            chkDs2Demo = new CheckBox { Text = "Demo (zonder auto)", AutoSize = true, Margin = new Padding(S(10), S(9), 0, 0) };
+            chkDs2Dtr = new CheckBox { Text = "DTR", AutoSize = true, Margin = new Padding(S(10), S(9), 0, 0) };
+            chkDs2Rts = new CheckBox { Text = "RTS", AutoSize = true, Margin = new Padding(S(4), S(9), 0, 0) };
+            new ToolTip().SetToolTip(chkDs2Dtr, Lang.T("Alleen aanzetten als jouw kabel anders niet reageert (sommige kabels gebruiken DTR/RTS)."));
+            btnDs2Connect = new Button { Text = "Verbinden", Width = S(120), Height = S(28), Font = new Font(Font, FontStyle.Bold), Margin = new Padding(S(10), S(3), 0, 0) };
+            btnDs2Connect.Click += (s, e) => { if (ds2 == null) ConnectDs2(); else DisconnectDs2(); };
+            var bar1 = Bar(Lbl("Kabel-poort:"), cbDs2Port, btnPorts, chkDs2Demo, chkDs2Dtr, chkDs2Rts, btnDs2Connect);
+
+            Button B(string text, Func<Task> a)
+            {
+                var b = Btn(text, x => RunDs2Async(a), needsConn: false);
+                ds2NeedConn.Add(b);
+                return b;
+            }
+            chkDs2Quick = new CheckBox { Text = "Snel: alleen bekende adressen", AutoSize = true, Checked = true, Margin = new Padding(S(8), S(9), 0, 0) };
+            var btnScan = B("Modules zoeken + foutgeheugen lezen", ScanDs2Async);
+            btnScan.Font = new Font(Font, FontStyle.Bold);
+            var btnRead = B("Foutgeheugen opnieuw lezen", ReadDs2FaultsAsync);
+            var btnClear = B("Foutgeheugen wissen…", ClearDs2Async);
+            btnClear.ForeColor = Color.Firebrick;
+            btnDs2Stop = Btn("Stop", b => { ds2Cts?.Cancel(); return Task.CompletedTask; }, needsConn: false);
+            btnDs2Stop.Enabled = false;
+            pbDs2 = new ProgressBar { Width = S(160), Height = S(20), Margin = new Padding(S(10), S(8), 0, 0) };
+            lblDs2 = new Label { AutoSize = true, ForeColor = Color.DimGray, Margin = new Padding(S(6), S(10), 0, 0) };
+            var bar2 = Bar(btnScan, chkDs2Quick, btnRead, btnClear, btnDs2Stop, pbDs2, lblDs2);
+
+            lvDs2 = MakeList(("Adres", 55), ("Module", 260), ("Identificatie", 330), ("Foutgeheugen", 520));
+            lvDs2.Font = new Font("Segoe UI", 10F);
+            var note = new Label
+            {
+                Dock = DockStyle.Bottom, Height = S(78), ForeColor = Color.DimGray,
+                Text = "Voor BMW's met DS2 (ronde 20-polige stekker, bv. E36/E38/E39 tot ±2000; ook diverse modellen tot ±2006). " +
+                       "Nodig: een K+DCAN- of KKL-kabel (USB, FTDI-chip; bij K+DCAN de schakelaar op K-line) en bij een ronde stekker het 20→16-verloopstuk. " +
+                       "Dit gebruikt een eigen COM-poort: verbind bovenin dus niet met dezelfde poort. " +
+                       "Foutcodes worden als ruwe data getoond: de opbouw en teksten verschillen per regeleenheid. Modulenamen zijn een indicatie. Er wordt niets gecodeerd of ingesteld."
+            };
+            Stack(page, lvDs2, bar1, bar2);
+            page.Controls.Add(note);
+            FillDs2Ports();
+            UpdateDs2Ui();
+            ShowDs2Modules();
+            return page;
+        }
+
+        private void FillDs2Ports()
+        {
+            string prev = (cbDs2Port.SelectedItem as PortItem)?.Port;
+            cbDs2Port.Items.Clear();
+            foreach (var p in PortInfo.GetPorts()) cbDs2Port.Items.Add(p);
+            if (cbDs2Port.Items.Count == 0) { cbDs2Port.Items.Add(Lang.T("(geen COM-poorten gevonden)")); cbDs2Port.SelectedIndex = 0; return; }
+            int i = cbDs2Port.Items.Cast<object>().ToList().FindIndex(o => (o as PortItem)?.Port == prev);
+            // Bij voorkeur een FTDI-poort (K+DCAN/KKL-kabels).
+            if (i < 0) i = cbDs2Port.Items.Cast<object>().ToList().FindIndex(o => (o as PortItem)?.Friendly?.IndexOf("FTDI", StringComparison.OrdinalIgnoreCase) >= 0 || (o as PortItem)?.Friendly?.IndexOf("USB Serial Port", StringComparison.OrdinalIgnoreCase) >= 0);
+            cbDs2Port.SelectedIndex = Math.Max(0, i);
+        }
+
+        private void ConnectDs2()
+        {
+            try
+            {
+                IDs2Port port;
+                if (chkDs2Demo.Checked) port = new Ds2Simulator();
+                else
+                {
+                    if (!(cbDs2Port.SelectedItem is PortItem pi)) throw new InvalidOperationException("Kies eerst de COM-poort van de kabel.");
+                    if (obd != null && elm != null && elm.LinkDescription.StartsWith(pi.Port + " "))
+                        throw new InvalidOperationException("Deze poort is al in gebruik door de verbinding bovenin. Verbreek die eerst.");
+                    port = new Ds2SerialPort(pi.Port, chkDs2Dtr.Checked, chkDs2Rts.Checked);
+                }
+                ds2 = new Ds2Client(port);
+                ds2.Traffic += OnTraffic;
+                Log("DS2 verbonden: " + ds2.Description);
+                lblDs2.Text = Lang.T("Verbonden. Contact AAN en klik op 'Modules zoeken'.");
+            }
+            catch (Exception ex)
+            {
+                ds2 = null;
+                Msg.Show(this, ex.Message, "DS2", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            UpdateDs2Ui();
+        }
+
+        private void DisconnectDs2()
+        {
+            ds2Cts?.Cancel();
+            ds2?.Dispose();
+            ds2 = null;
+            Log("DS2 verbinding verbroken.");
+            UpdateDs2Ui();
+        }
+
+        private void UpdateDs2Ui()
+        {
+            bool c = ds2 != null;
+            btnDs2Connect.Text = c ? "Verbreken" : "Verbinden";
+            btnDs2Connect.BackColor = c ? Color.FromArgb(200, 60, 50) : Color.FromArgb(0, 120, 215);
+            btnDs2Connect.ForeColor = Color.White;
+            btnDs2Connect.FlatStyle = FlatStyle.Flat;
+            cbDs2Port.Enabled = chkDs2Demo.Enabled = chkDs2Dtr.Enabled = chkDs2Rts.Enabled = !c;
+            foreach (var b in ds2NeedConn) b.Enabled = c && ds2Cts == null;
+            btnDs2Stop.Enabled = ds2Cts != null;
+        }
+
+        private async Task RunDs2Async(Func<Task> job)
+        {
+            if (ds2 == null) return;
+            ds2Cts = new CancellationTokenSource();
+            UpdateDs2Ui();
+            UseWaitCursor = true;
+            try { await job(); }
+            catch (OperationCanceledException) { lblDs2.Text = Lang.T("Gestopt."); }
+            catch (Exception ex)
+            {
+                Log("DS2: " + ex.Message);
+                Msg.Show(this, ex.Message, "DS2", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            finally
+            {
+                ds2Cts = null;
+                UseWaitCursor = false;
+                UpdateDs2Ui();
+                ShowDs2Modules();
+            }
+        }
+
+        private async Task ScanDs2Async()
+        {
+            var addrs = chkDs2Quick.Checked ? Ds2.Modules.Keys.ToList() : Enumerable.Range(0, 256).Select(i => (byte)i).ToList();
+            var prog = new Progress<(int Done, int Total, string Text)>(p =>
+            {
+                pbDs2.Maximum = Math.Max(1, p.Total); pbDs2.Value = Math.Min(pbDs2.Maximum, p.Done); lblDs2.Text = Lang.T(p.Text);
+            });
+            ds2Modules = await ds2.ScanAsync(addrs, prog, ds2Cts.Token);
+            ShowDs2Modules();
+            Log($"DS2 modules gevonden: {ds2Modules.Count}" + (ds2Modules.Count > 0 ? " → " + string.Join(", ", ds2Modules.Select(m => m.Address.ToString("X2"))) : ""));
+            if (ds2Modules.Count == 0)
+            {
+                lblDs2.Text = Lang.T("Geen modules gevonden. Contact aan? Kabel op K-line? Probeer eventueel DTR/RTS.");
+                return;
+            }
+            await ReadDs2FaultsAsync();
+        }
+
+        private async Task ReadDs2FaultsAsync()
+        {
+            for (int i = 0; i < ds2Modules.Count; i++)
+            {
+                ds2Cts.Token.ThrowIfCancellationRequested();
+                lblDs2.Text = Lang.T("Foutgeheugen lezen: ") + ds2Modules[i].Label;
+                await ds2.ReadFaultsAsync(ds2Modules[i]);
+                ShowDs2Modules();
+            }
+            int n = ds2Modules.Count(m => m.HasFaults == true);
+            lblDs2.Text = Lang.T($"{ds2Modules.Count} module(s), {n} met fouten");
+            foreach (var m in ds2Modules) Log($"DS2 {m.Label}: {m.Faults}");
+        }
+
+        private async Task ClearDs2Async()
+        {
+            if (!(lvDs2.SelectedItems.Count > 0 && lvDs2.SelectedItems[0].Tag is Ds2Module m))
+            {
+                Msg.Show(this, "Klik eerst in de lijst op de module die je wilt wissen.", "Foutgeheugen wissen", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            bool airbag = m.Address == 0xA4;
+            if (Msg.Show(this, $"Foutgeheugen wissen van {m.Label}?\n\n" +
+                    (airbag ? "LET OP – airbagsysteem: wis alleen als de oorzaak is verholpen. Gaat het airbaglampje daarna niet uit, dan werkt de airbag mogelijk niet. Laat het dan nakijken.\n\n" : "") +
+                    "Contact AAN, motor UIT. Is de oorzaak niet opgelost, dan komt de fout terug.",
+                    "Foutgeheugen wissen", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            var (ok, msg) = await ds2.ClearFaultsAsync(m);
+            Log($"DS2 wissen {m.Label}: {msg}");
+            await ds2.ReadFaultsAsync(m);
+            Msg.Show(this, ok ? $"{m.Label}: foutgeheugen gewist." : $"{m.Label}: {msg}", "Foutgeheugen wissen",
+                MessageBoxButtons.OK, ok ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+        }
+
+        private void ShowDs2Modules()
+        {
+            lvDs2.BeginUpdate();
+            lvDs2.Items.Clear();
+            foreach (var m in ds2Modules)
+            {
+                var it = new ListViewItem(m.Address.ToString("X2")) { Tag = m };
+                it.SubItems.Add(Lang.T(m.Name));
+                it.SubItems.Add(m.Ident);
+                it.SubItems.Add(Lang.T(m.Faults));
+                it.ForeColor = m.HasFaults == true ? Color.Firebrick : m.HasFaults == false ? Color.DarkGreen : Color.Black;
+                lvDs2.Items.Add(it);
+            }
+            if (ds2Modules.Count == 0)
+            {
+                var it = new ListViewItem("—") { ForeColor = Color.DimGray };
+                it.SubItems.Add(""); it.SubItems.Add("");
+                it.SubItems.Add(Lang.T(ds2 == null ? "Verbind eerst met de kabel (of vink Demo aan)." : "Nog niet gezocht. Klik op 'Modules zoeken + foutgeheugen lezen'."));
+                lvDs2.Items.Add(it);
+            }
+            lvDs2.EndUpdate();
         }
 
         // ---------------- BMW met ronde 20-polige stekker ----------------
@@ -623,7 +843,7 @@ namespace OBD2Scanner
                 "",
                 "WAT NIET KAN MET EEN ELM327 / OBDLINK",
                 "ABS/ASC/DSC, airbag, instrumentenpaneel (IKE), automaat (EGS), klimaat, lichtmodule, ...: die praten alleen DS2.",
-                "Daarvoor heb je een USB-kabel met FTDI-chip nodig (vaak 'K+DCAN-kabel' genoemd) en BMW-specifieke software.",
+                "Daarvoor heb je een USB-kabel met FTDI-chip nodig (vaak 'K+DCAN-kabel' genoemd): zie het tabblad 'BMW DS2 (K+DCAN-kabel)'.",
                 "",
                 "SERVICE-INDICATOR RESETTEN (E39)",
                 "1. Sleutel op stand 0 (contact uit).",
@@ -2379,6 +2599,9 @@ namespace OBD2Scanner
         }
     }
 }
+
+
+
 
 
 
