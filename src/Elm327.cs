@@ -159,6 +159,11 @@ namespace OBD2Scanner
         private string SendCore(string command, int timeoutMs)
         {
             if (lost) throw new IOException("Verbinding met de adapter is verbroken.");
+            if (reinitPending && IsObdRequest(command))
+            {
+                timeoutMs = Math.Max(timeoutMs, 10000);
+                reinitPending = false;
+            }
             Traffic?.Invoke(true, command);
             string resp;
             try
@@ -179,8 +184,35 @@ namespace OBD2Scanner
 
             resp = Clean(command, resp);
             Traffic?.Invoke(false, resp);
+
+            // K-line (ISO 9141 / KWP2000): sommige ECU's (o.a. Toyota/Lexus) laten de sessie vallen na een
+            // verzoek dat ze niet kennen; daarna komt op alles NO DATA. ATPC sluit het protocol zodat het
+            // volgende verzoek opnieuw initialiseert (ca. 3 s) en de verbinding weer werkt.
+            if (IsKLine && IsObdRequest(command) && resp.ToUpperInvariant().Contains("NO DATA"))
+            {
+                try
+                {
+                    Traffic?.Invoke(true, "ATPC");
+                    string pc = Clean("ATPC", link.Exchange("ATPC", 1500));
+                    Traffic?.Invoke(false, pc + "   (K-line: verbinding wordt bij het volgende verzoek opnieuw opgebouwd)");
+                    reinitPending = true;
+                }
+                catch (TimeoutException) { }
+            }
             return resp;
         }
+
+        /// <summary>Na ATPC duurt het volgende verzoek langer (5-baud-init, ca. 3 s).</summary>
+        private bool reinitPending;
+
+        private static bool IsObdRequest(string command)
+        {
+            string c = command.Replace(" ", "");
+            return c.Length >= 2 && !c.StartsWith("AT", StringComparison.OrdinalIgnoreCase) && c.All(Uri.IsHexDigit);
+        }
+
+        /// <summary>K-line-protocol (ISO 9141-2, KWP2000 5-baud of snel)?</summary>
+        public bool IsKLine => ProtocolNumber.Length > 0 && "345".Contains(ProtocolNumber.Substring(0, 1));
 
         private static string Clean(string command, string resp)
         {

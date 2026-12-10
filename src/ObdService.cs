@@ -80,6 +80,7 @@ namespace OBD2Scanner
             var result = new List<DtcEntry>();
             foreach (var (mode, kind) in new[] { ((byte)0x03, "Opgeslagen"), ((byte)0x07, "In afwachting"), ((byte)0x0A, "Permanent") })
             {
+                if (mode == 0x0A && Elm.IsKLine) continue;   // permanente codes bestaan alleen bij CAN-auto's
                 var (codes, err) = await ReadDtcsAsync(mode);
                 if (err != null && mode != 0x0A) warn?.Invoke($"{kind}: {err}");
                 result.AddRange(codes.Select(c => new DtcEntry { Code = c, Kind = kind }));
@@ -102,8 +103,27 @@ namespace OBD2Scanner
         public Task<string> ReadCalibrationIdAsync() => ReadMode9StringAsync(0x04);
         public Task<string> ReadEcuNameAsync() => ReadMode9StringAsync(0x0A);
 
+        private SortedSet<int> mode9Pids;
+
         private async Task<string> ReadMode9StringAsync(byte pid)
         {
+            // Oudere auto's (K-line, vaak van vóór ~2005) kennen niet alle mode 09-PID's; elk niet-ondersteund
+            // verzoek kost daar ca. 3 s herstel. Daarom eerst één keer vragen welke PID's bestaan (0900).
+            if (Elm.IsKLine)
+            {
+                if (mode9Pids == null)
+                {
+                    mode9Pids = new SortedSet<int>();
+                    foreach (var p in (await Elm.QueryAsync("0900", 6000)).Payloads(0x49, 0x00))
+                    {
+                        if (p.Length < 4) continue;
+                        var m = p.Skip(p.Length - 4).ToArray();   // oude protocollen: eerst een telbyte
+                        uint mask = (uint)(m[0] << 24 | m[1] << 16 | m[2] << 8 | m[3]);
+                        for (int i = 0; i < 32; i++) if ((mask & (1u << (31 - i))) != 0) mode9Pids.Add(i + 1);
+                    }
+                }
+                if (!mode9Pids.Contains(pid)) return null;
+            }
             var r = await Elm.QueryAsync($"09{pid:X2}", 6000);
             var parts = r.Payloads(0x49, pid).Where(p => p.Length > 1).ToList();
             if (parts.Count == 0) return null;
@@ -112,7 +132,14 @@ namespace OBD2Scanner
             if (parts.All(p => p.Length > 5))
                 texts = parts.Select(p => Ascii(p.Skip(1)));                         // CAN: 1 bericht per ECU
             else
-                texts = new[] { Ascii(parts.OrderBy(p => p[0]).SelectMany(p => p.Skip(1))) }; // oud: genummerde stukjes
+            {
+                // Oud: genummerde stukjes van 4 bytes. Kalibratie-ID's zijn elk 16 bytes (4 stukjes).
+                var data = parts.OrderBy(p => p[0]).SelectMany(p => p.Skip(1)).ToList();
+                if (pid == 0x04 && data.Count > 16)
+                    texts = Enumerable.Range(0, (data.Count + 15) / 16).Select(i => Ascii(data.Skip(i * 16).Take(16)));
+                else
+                    texts = new[] { Ascii(data) };
+            }
             var list = texts.Where(t => t.Length > 0).Distinct().ToList();
             return list.Count == 0 ? null : string.Join("  |  ", list);
         }

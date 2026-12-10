@@ -3,6 +3,8 @@
 param([string]$OutDir = "$PSScriptRoot\..\screenshots", [string]$Taal = "nl")
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 New-Item -ItemType Directory -Force $OutDir | Out-Null
+$settingsFile = "$env:APPDATA\OBD2Scanner\instellingen.txt"   # eigen instellingen na de test terugzetten
+$settingsBackup = if (Test-Path $settingsFile) { [IO.File]::ReadAllBytes($settingsFile) } else { $null }
 $asm = [Reflection.Assembly]::LoadFrom((Resolve-Path "$PSScriptRoot\..\src\bin\Release\OBD2Scanner.exe"))
 $BF = [Reflection.BindingFlags]'NonPublic,Instance'
 [Windows.Forms.Application]::SetUnhandledExceptionMode([Windows.Forms.UnhandledExceptionMode]::ThrowException)
@@ -87,6 +89,7 @@ Shot "10-help-updates.png"
 (F 'chkUpdateAuto').Checked = $true
 $form.GetType().GetField("chosenLanguage", $BF).SetValue($form, "nl")   # eigen taalinstelling niet wijzigen
 $form.Close(); Pump 2000
+if ($settingsBackup) { [IO.File]::WriteAllBytes($settingsFile, $settingsBackup) } else { Remove-Item $settingsFile -ErrorAction SilentlyContinue }
 "Garagebestand: " + (Test-Path $testGarage) + ", " + (Get-Item $testGarage).Length + " bytes"
 "Fouten tijdens test: " + $global:uiErrors.Count
 $global:uiErrors | Select-Object -First 3 | % { ($_ -split "`n" | Select-Object -First 8) -join "`n" }

@@ -13,7 +13,7 @@
     <AssemblyName>OBD2Scanner</AssemblyName>
     <RootNamespace>OBD2Scanner</RootNamespace>
     <ApplicationIcon>app.ico</ApplicationIcon>
-    <Version>1.5.0</Version>
+    <Version>1.5.1</Version>
     <Product>OBD-2 Scanner</Product>
     <Copyright>2026</Copyright>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
