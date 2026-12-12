@@ -1237,3 +1237,21 @@ BMW DS2-kabel zoeken op {0} (DTR={1}, RTS={2})...	Looking for a BMW DS2 cable on
 Zoekt alle regelmodules (motor, automaat, ABS, airbag, instrumentenpaneel, …) en leest hun foutcodes: via UDS, KWP2000 of OBD bij auto's met CAN-diagnose (meestal vanaf ±2008), en via DS2 bij oudere BMW's met een K+DCAN-kabel. Zoeken duurt ±1–2 minuten. Modulenamen zijn een indicatie. Toyota/Lexus van vóór ±2005: knippercodes in het tabblad 'Oudere auto's'.	Finds all control modules (engine, gearbox, ABS, airbag, instrument cluster, …) and reads their fault codes: via UDS, KWP2000 or OBD on cars with CAN diagnostics (usually from ±2008), and via DS2 on older BMWs with a K+DCAN cable. Searching takes ±1–2 minutes. Module names are indicative. Toyota/Lexus before ±2005: blink codes in the 'Older cars' tab.
 Daarvoor heb je een USB-kabel met FTDI-chip nodig (vaak 'K+DCAN-kabel' genoemd, schuifje op K-line).	For those you need a USB cable with an FTDI chip (often called a 'K+DCAN cable', switch set to K-line).
 Kies bovenaan bij Aansluiting 'BMW DS2' of 'Automatisch' en klik op Verbinden: de modules verschijnen in 'Alle modules'.	Choose 'BMW DS2' or 'Automatic' under Connection at the top and click Connect: the modules appear in 'All modules'.
+# DS2 op het Overzicht
+(niet via DS2 – vul het in met 'VIN decoderen…')	(not available via DS2 – enter it with 'Decode VIN…')
+{0}  (uit 'Mijn auto's')	{0}  (from 'My cars')
+gebouwd ±{0} (afgeleid uit de productiedatum van de modules)	built ±{0} (derived from the production date of the modules)
+week {0}–{1} van {2}	week {0}–{1} of {2}
+week {0} van {1}	week {0} of {1}
+geen OBD-2-diagnose (BMW DS2)	no OBD-2 diagnostics (BMW DS2)
+– (DS2: {0} modules, zie 'Alle modules')	– (DS2: {0} modules, see 'All modules')
+⚠  BMW DS2: {0} van {1} modules met fouten – details in 'Alle modules'	⚠  BMW DS2: {0} of {1} modules with faults – details in 'All modules'
+✓  BMW DS2: geen fouten in {0} modules	✓  BMW DS2: no faults in {0} modules
+Regelmodules (BMW DS2) – {0}	Control modules (BMW DS2) – {0}
+De datum is de productieweek van de module. Een duidelijk latere datum dan de rest wijst meestal op een vervangen module.	The date is the production week of the module. A clearly later date than the rest usually means the module was replaced.
+fouten	faults
+foutgeheugen niet gelezen	fault memory not read
+(later vervangen?)	(replaced later?)
+{0} – onderdeelnr. {1}	{0} – part no. {1}
+geen fouten	no faults
+GEEN ANTWOORD	NO ANSWER

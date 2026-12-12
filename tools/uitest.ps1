@@ -84,11 +84,15 @@ Wait (M 'ConnectAsync') 120000; Pump 500
 "DS2 status: " + (F 'stAdapter').Text + " | " + (F 'stProtocol').Text + " | live-knop actief=" + (F 'btnLive').Enabled
 "DS2 overzicht: " + (F 'lblMil').Text + " | auto: " + (F 'info')['Voertuig'].Text
 Shot "11-bmw-ds2.png"
+$tabs.SelectedTab = (F 'pageOverview'); Pump 300
+"DS2 overzicht: voertuig=" + ((F 'info')['Voertuig'].Text -replace "`n", ' / ') + " | regelmodule=" + (F 'info')['Regelmodule'].Text + " | rechts=" + (F 'grpReady').Text + " (" + (F 'lvReady').Items.Count + " rijen)"
+Shot "1b-overzicht-ds2.png"
+"DS2 rechts: " + (((F 'lvReady').Items | ForEach-Object { $_.Text + ' = ' + $_.SubItems[1].Text }) -join ' ; ') + " | Vernieuwen actief=" + ((F 'needConnection') | Where-Object { $_.Text -match 'Vernieuwen|Refresh' } | ForEach-Object { $_.Enabled })
 Wait (M 'DisconnectAsync'); Pump 300
 (F 'cbKind').SelectedIndex = 0; Pump 100
 Wait (M 'ConnectAsync'); Pump 500
 $tabs.SelectedTab = (F 'pageModules'); Pump 300
-"Terug naar OBD-2: " + (F 'stProtocol').Text + " | modulelijst zichtbaar=" + (F 'lvModules').Visible + ", DS2-lijst zichtbaar=" + (F 'lvDs2').Visible
+"Terug naar OBD-2: overzicht rechts=" + (F 'grpReady').Text + " | " + (F 'stProtocol').Text + " | modulelijst zichtbaar=" + (F 'lvModules').Visible + ", DS2-lijst zichtbaar=" + (F 'lvDs2').Visible
 $tabs.SelectedTab = (F 'pageLive'); Pump 300
 $live = M 'ToggleLiveAsync'
 Pump 10000

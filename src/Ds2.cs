@@ -41,6 +41,10 @@ namespace OBD2Scanner
         public string Ident { get; set; } = "";
         /// <summary>BMW-onderdeelnummer uit de identificatie, of null.</summary>
         public string Part { get; set; }
+        /// <summary>Productieweek en -jaar van de module uit de identificatie, of null.</summary>
+        public int? ProdWeek { get; set; }
+        public int? ProdYear { get; set; }
+        public string ProdText => ProdYear == null ? null : $"wk {ProdWeek}/{ProdYear}";
         public string Faults { get; set; } = "";
         public bool? HasFaults { get; set; }
         public string Label => $"{Address:X2}  {Name}";
@@ -121,6 +125,45 @@ namespace OBD2Scanner
             }
             if (digits.Trim('0').Length == 0) return null;
             return $"{digits[0]} {digits.Substring(1, 3)} {digits.Substring(4, 3)}";
+        }
+
+        /// <summary>
+        /// Productiedatum uit het (binaire) DS2-identificatieantwoord: byte 8 = week, byte 9 = jaar, beide BCD
+        /// (bv. … 13 98 … = week 13 van 1998). Niet bij identificaties in ASCII (o.a. DME). Null als het niet klopt.
+        /// </summary>
+        public static (int Week, int Year)? ProductionDate(byte[] p)
+        {
+            if (p == null || p.Length < 10) return null;
+            if (p.Take(7).All(b => b >= '0' && b <= '9')) return null;   // ASCII-identificatie: andere opbouw
+            int Bcd(byte b) => (b >> 4) <= 9 && (b & 0x0F) <= 9 ? (b >> 4) * 10 + (b & 0x0F) : -1;
+            int week = Bcd(p[8]), yy = Bcd(p[9]);
+            if (week < 1 || week > 53 || yy < 0) return null;
+            int year = yy >= 80 ? 1900 + yy : 2000 + yy;
+            if (year > DateTime.Now.Year) return null;
+            return (week, year);
+        }
+
+        /// <summary>
+        /// Schat de bouwdatum uit de productiedatums van de modules: het jaar dat het vaakst voorkomt
+        /// (later vervangen modules vallen dan buiten de schatting) met de bijbehorende weken.
+        /// </summary>
+        public static string BuildEstimate(IEnumerable<Ds2Module> modules)
+        {
+            var dated = modules.Where(m => m.ProdYear != null).ToList();
+            if (dated.Count == 0) return null;
+            var top = dated.GroupBy(m => m.ProdYear.Value).OrderByDescending(g => g.Count()).ThenByDescending(g => g.Key).First();
+            if (top.Count() < 2 && dated.Count > 1) return null;   // te weinig samenhang voor een schatting
+            int w1 = top.Min(m => m.ProdWeek.Value), w2 = top.Max(m => m.ProdWeek.Value);
+            return w1 == w2 ? $"week {w1} van {top.Key}" : $"week {w1}–{w2} van {top.Key}";
+        }
+
+        /// <summary>Is deze module duidelijk later gemaakt dan de rest (waarschijnlijk vervangen)?</summary>
+        public static bool LikelyReplaced(Ds2Module m, IEnumerable<Ds2Module> all)
+        {
+            var dated = all.Where(x => x.ProdYear != null).ToList();
+            if (m.ProdYear == null || dated.Count < 3) return false;
+            int common = dated.GroupBy(x => x.ProdYear.Value).OrderByDescending(g => g.Count()).First().Key;
+            return m.ProdYear.Value > common + 1 || (m.ProdYear.Value == common + 1 && m.ProdWeek > 26);
         }
 
         /// <summary>Profielnaam waaronder eigen DS2-modulenamen in modulenamen.txt staan.</summary>
@@ -241,12 +284,15 @@ namespace OBD2Scanner
     public sealed class Ds2Simulator : IDs2Port
     {
         public string Description => "Demo-modus (gesimuleerde BMW E39, DS2)";
-        private readonly Dictionary<byte, (string Ident, List<byte[]> Faults)> ecus = new Dictionary<byte, (string, List<byte[]>)>
+        // Motor: identificatie in ASCII (zoals een echte DME). Overige: binair zoals echte E39-modules:
+        // onderdeelnummer (BCD, eerste nibble geen deel), hardware, codering, diagnose, bus, week, jaar, leverancier, software.
+        private static byte[] B(string hex) => hex.Split(' ').Select(h => Convert.ToByte(h, 16)).ToArray();
+        private readonly Dictionary<byte, (byte[] Ident, List<byte[]> Faults)> ecus = new Dictionary<byte, (byte[], List<byte[]>)>
         {
-            [0x12] = ("1430844MS41.1  ", new List<byte[]> { new byte[] { 0x52, 0x21 }, new byte[] { 0x0B, 0x01 } }),
-            [0x56] = ("1164720ASC5   ", new List<byte[]> { new byte[] { 0x1C, 0x05 } }),
-            [0xA4] = ("8372390MRS3   ", new List<byte[]>()),
-            [0x80] = ("6914890IKE    ", new List<byte[]>()),
+            [0x12] = (Encoding.ASCII.GetBytes("1430844MS41.1  "), new List<byte[]> { new byte[] { 0x52, 0x21 }, new byte[] { 0x0B, 0x01 } }),
+            [0x56] = (B("01 16 47 20 41 05 07 00 20 99 08 02"), new List<byte[]> { new byte[] { 0x1C, 0x05 } }),
+            [0xA4] = (B("88 37 23 90 03 01 04 00 22 99 05 11"), new List<byte[]>()),
+            [0x80] = (B("F6 91 48 90 05 12 05 09 21 99 10 07"), new List<byte[]>()),
         };
 
         public byte[] Exchange(byte[] t, int timeoutMs)
@@ -258,7 +304,7 @@ namespace OBD2Scanner
             byte[] data;
             switch (cmd)
             {
-                case Ds2.CmdIdent: data = new byte[] { 0xA0 }.Concat(Encoding.ASCII.GetBytes(ecu.Ident)).ToArray(); break;
+                case Ds2.CmdIdent: data = new byte[] { 0xA0 }.Concat(ecu.Ident).ToArray(); break;
                 case Ds2.CmdReadFaults: data = new byte[] { 0xA0, (byte)ecu.Faults.Count }.Concat(ecu.Faults.SelectMany(f => f)).ToArray(); break;
                 case Ds2.CmdClearFaults: ecu.Faults.Clear(); data = new byte[] { 0xA0 }; break;
                 default: data = new byte[] { 0xFF }; break;
@@ -315,7 +361,14 @@ namespace OBD2Scanner
                 progress?.Report((i, list.Count, $"Adres {list[i]:X2} ({found.Count} gevonden)"));
                 var r = await SendAsync(list[i], new[] { Ds2.CmdIdent }, 350);
                 if (r.Error == null)
-                    found.Add(new Ds2Module { Address = list[i], Ident = FormatIdent(r), Part = r.Ok ? Ds2.PartNumber(r.Payload) : null });
+                {
+                    var date = r.Ok ? Ds2.ProductionDate(r.Payload) : null;
+                    found.Add(new Ds2Module
+                    {
+                        Address = list[i], Ident = FormatIdent(r), Part = r.Ok ? Ds2.PartNumber(r.Payload) : null,
+                        ProdWeek = date?.Week, ProdYear = date?.Year
+                    });
+                }
             }
             progress?.Report((list.Count, list.Count, $"{found.Count} module(s) gevonden"));
             return found;
@@ -325,7 +378,8 @@ namespace OBD2Scanner
         {
             if (!r.Ok) return r.StatusText;
             string part = Ds2.PartNumber(r.Payload);
-            return (part != null ? "onderdeelnr. " + part + "   " : "") + $"[{Ds2.Hex(r.Payload)}]";
+            var date = Ds2.ProductionDate(r.Payload);
+            return (part != null ? "onderdeelnr. " + part + "   " : "") + (date != null ? $"wk {date.Value.Week}/{date.Value.Year}   " : "") + $"[{Ds2.Hex(r.Payload)}]";
         }
 
         public async Task ReadFaultsAsync(Ds2Module m)

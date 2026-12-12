@@ -8,6 +8,7 @@ Het programma gebruikt .NET Framework 4.8, dat standaard in Windows zit.
 **Download:** zie [Releases](../../releases) → `OBD2Scanner.exe`.
 
 ![Overzicht](screenshots/1-overzicht.png)
+![Overzicht – BMW DS2](screenshots/1b-overzicht-ds2.png)
 ![Mijn auto's](screenshots/9-mijn-autos.png)
 ![Live data](screenshots/3-livedata.png)
 ![Alle modules](screenshots/6-alle-modules.png)
@@ -53,7 +54,7 @@ Prijzen zijn indicatief en verschillen per winkel.
 **Bluetooth-tip:** koppel de adapter eerst in Windows (Instellingen → Bluetooth). Windows maakt dan twee COM-poorten aan; kies in de app *Automatisch zoeken* of probeer de "uitgaande" poort.
 ## Functies
 - **Verbinden**: bovenaan kies je bij **Aansluiting** *Automatisch*, *OBD-2-adapter* of *BMW DS2-kabel*. Op *Automatisch* zoekt de app eerst een OBD-2-adapter en anders een BMW DS2-kabel met een antwoordende auto (ook de DTR/RTS-instelling van de kabel). Bij DS2 werken de modulefuncties; live data en readiness zijn alleen voor OBD-2
-- **Overzicht**: VIN met decodering (merk, modeljaar, herkomst en bij de VW-groep het model; handmatig een VIN invoeren of online opzoeken kan ook), regelmodule, kalibratie-ID, OBD-norm, protocol, accuspanning, status van het storingslampje (MIL) en readiness-monitors
+- **Overzicht**: VIN met decodering (merk, modeljaar, herkomst en bij de VW-groep het model; handmatig een VIN invoeren of online opzoeken kan ook), regelmodule, kalibratie-ID, OBD-norm, protocol, accuspanning, status van het storingslampje (MIL) en readiness-monitors. Bij een BMW via DS2: aantal modules met fouten, motorregeling met onderdeelnummer, een geschat bouwjaar (uit de productiedatum van de modules) en alle modules met hun productiedatum, zodat later vervangen modules opvallen
 - **Mijn auto's**: lokale database van gescande auto's (`%APPDATA%\OBD2Scanner\garage.json`). Herkenning via VIN of, zonder VIN, via protocol + kalibratie-ID + ondersteunde PID's. Zelf naam, kenteken, merk, model, bouwjaar, motor, notities en profiel invullen. Onthoudt protocol (sneller verbinden) en gevonden modules, en houdt per scan de geschiedenis bij (datum, km-stand, foutcodes). Exporteren/importeren naar een andere pc
 - **Foutcodes**: opgeslagen, wachtende en permanente codes met Nederlandse omschrijving, foutcodes wissen (met bevestiging), freeze frame en rapport als .txt
 - **Alle modules**: zoekt alle regelmodules op de CAN-bus (ABS, airbag, automaat, instrumentenpaneel, …) en leest en wist hun foutcodes via UDS, KWP2000 of OBD. Bij auto's met CAN-diagnose (meestal vanaf ±2008), en bij oudere BMW's via **DS2** (identificatie met onderdeelnummer, foutgeheugen lezen en wissen; foutgeheugen als ruwe data omdat de opbouw per regeleenheid verschilt). Met **voertuigprofielen** (Generiek, Toyota/Lexus, BMW/Mini via gateway 6F1 met extended addressing, VW-groep); het profiel wordt automatisch gekozen op basis van het VIN. Knop **Module-info** leest onderdeel-/softwarenummers, knop **Naam geven** geeft een onbekende module een eigen naam

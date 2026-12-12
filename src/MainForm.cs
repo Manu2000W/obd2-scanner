@@ -273,7 +273,9 @@ namespace OBD2Scanner
         private TabPage BuildOverviewPage()
         {
             var page = new TabPage("Overzicht") { Padding = new Padding(S(6)) };
-            var bar = Bar(Btn("Vernieuwen", b => RunAsync("Overzicht vernieuwen", RefreshOverviewAsync, b)),
+            var btnOvRefresh = Btn("Vernieuwen", b => RunAsync("Overzicht vernieuwen", RefreshOverviewAsync, b));
+            ds2Capable.Add(btnOvRefresh);
+            var bar = Bar(btnOvRefresh,
                 Btn("VIN decoderen…", b => { DecodeVinManually(); return Task.CompletedTask; }, needsConn: false),
                 Btn("Online opzoeken…", b => { LookupVinOnline(); return Task.CompletedTask; }, needsConn: false));
             lblMil = new Label { Dock = DockStyle.Top, Height = S(46), TextAlign = ContentAlignment.MiddleCenter, Font = new Font("Segoe UI", 13F, FontStyle.Bold) };
@@ -298,21 +300,31 @@ namespace OBD2Scanner
             }
             grpInfo.Controls.Add(kv);
 
-            var grpReady = new GroupBox { Text = "Keuringsgereedheid (readiness-monitors)", Dock = DockStyle.Fill, Padding = new Padding(S(8)) };
+            grpReady = new GroupBox { Text = ReadyTitle, Dock = DockStyle.Fill, Padding = new Padding(S(8)) };
             lvReady = MakeList(("Monitor", 250), ("Status", 200));
-            var note = new Label
-            {
-                Dock = DockStyle.Bottom, Height = S(52), ForeColor = Color.DimGray,
-                Text = "Na het wissen van foutcodes staan alle monitors weer op 'niet gereed' totdat de auto een aantal ritten " +
-                       "heeft gemaakt. Bij een keuring of uitleesapparatuur kan dat als 'niet gereed' gezien worden."
-            };
+            lblReadyNote = new Label { Dock = DockStyle.Bottom, Height = S(52), ForeColor = Color.DimGray, Text = ReadyNote };
             grpReady.Controls.Add(lvReady);
-            grpReady.Controls.Add(note);
+            grpReady.Controls.Add(lblReadyNote);
 
             table.Controls.Add(grpInfo, 0, 0);
             table.Controls.Add(grpReady, 1, 0);
             Stack(page, table, bar, lblMil);
             return page;
+        }
+
+        private GroupBox grpReady;
+        private Label lblReadyNote;
+        private const string ReadyTitle = "Keuringsgereedheid (readiness-monitors)";
+        private const string ReadyNote = "Na het wissen van foutcodes staan alle monitors weer op 'niet gereed' totdat de auto een aantal ritten " +
+                                         "heeft gemaakt. Bij een keuring of uitleesapparatuur kan dat als 'niet gereed' gezien worden.";
+
+        /// <summary>Rechterkant van het Overzicht terug naar readiness (na DS2).</summary>
+        private void ShowReadinessFrame()
+        {
+            grpReady.Text = ReadyTitle;
+            lblReadyNote.Text = ReadyNote;
+            lvReady.Columns[0].Text = Lang.T("Monitor");
+            lvReady.Columns[1].Text = Lang.T("Status");
         }
 
         // ---------------- Foutcodes ----------------
@@ -782,17 +794,52 @@ namespace OBD2Scanner
             await RunAsync("Modules zoeken", ScanModulesAsync);
         }
 
+        /// <summary>Vult het Overzicht met wat DS2 over de auto vertelt (modules, onderdeelnummers, productiedatums).</summary>
         private void ShowDs2Overview()
         {
+            if (ds2 == null) return;
             foreach (var l in info.Values) l.Text = "–";
+            var v = currentVehicle;
+            info["VIN (chassisnummer)"].Text = !string.IsNullOrEmpty(v?.Vin) ? v.Vin + "  (uit 'Mijn auto's')"
+                : "(niet via DS2 – vul het in met 'VIN decoderen…')";
+            string built = Ds2.BuildEstimate(ds2Modules);
+            string car = v?.DisplayName ?? (ds2Modules.Count > 0 ? "BMW" : "–");
+            if (v != null && !string.IsNullOrEmpty(v.Vin)) { var vi = VinDecoder.Decode(v.Vin); if (vi.Valid && vi.Summary != car) car += "   (" + vi.Summary + ")"; }
+            info["Voertuig"].Text = car + (built != null ? $"\ngebouwd ±{built} (afgeleid uit de productiedatum van de modules)" : "");
+            var dme = ds2Modules.FirstOrDefault(m => m.Address == 0x12);
+            info["Regelmodule"].Text = dme == null ? "–" : Lang.T(dme.Name) + (dme.Part != null ? $" – onderdeelnr. {dme.Part}" : "");
+            info["OBD-norm"].Text = "geen OBD-2-diagnose (BMW DS2)";
             info["Protocol"].Text = "BMW DS2 (K-line, 9600 baud)";
             info["Adapter"].Text = ds2Demo ? "Demo-modus" : "K+DCAN- of KKL-kabel";
             info["Verbinding"].Text = ds2.Description;
-            info["Voertuig"].Text = currentVehicle?.DisplayName ?? "–";
-            lblMil.Text = "BMW DS2: het foutgeheugen staat per module in 'Alle modules'";
-            lblMil.BackColor = Color.FromArgb(225, 235, 248);
-            lblMil.ForeColor = Color.FromArgb(0, 70, 140);
+            info["Ondersteunde PID's"].Text = ds2Modules.Count > 0 ? $"– (DS2: {ds2Modules.Count} modules, zie 'Alle modules')" : "–";
+
+            bool read = ds2Modules.Any(m => m.HasFaults != null);
+            int bad = ds2Modules.Count(m => m.HasFaults == true);
+            lblMil.Text = !read ? "BMW DS2: het foutgeheugen staat per module in 'Alle modules'"
+                : bad > 0 ? $"⚠  BMW DS2: {bad} van {ds2Modules.Count} modules met fouten – details in 'Alle modules'"
+                : $"✓  BMW DS2: geen fouten in {ds2Modules.Count} modules";
+            lblMil.BackColor = !read ? Color.FromArgb(225, 235, 248) : bad > 0 ? Color.FromArgb(255, 228, 225) : Color.FromArgb(225, 245, 225);
+            lblMil.ForeColor = !read ? Color.FromArgb(0, 70, 140) : bad > 0 ? Color.Firebrick : Color.DarkGreen;
+
+            // Rechts: de modules in plaats van readiness (bestaat niet bij DS2).
+            grpReady.Text = $"Regelmodules (BMW DS2) – {ds2Modules.Count}";
+            lblReadyNote.Text = "De datum is de productieweek van de module. Een duidelijk latere datum dan de rest wijst meestal op een vervangen module.";
+            lvReady.Columns[0].Text = Lang.T("Module");
+            lvReady.Columns[1].Text = Lang.T("Status");
+            lvReady.BeginUpdate();
             lvReady.Items.Clear();
+            foreach (var m in ds2Modules)
+            {
+                var it = new ListViewItem(Lang.T(m.Label));
+                // Eerst de status vertalen, dan pas de datum erbij (anders vertaalt de motor losse woorden).
+                string st = Lang.T(m.HasFaults == true ? "fouten" : m.HasFaults == false ? "geen fouten" : "foutgeheugen niet gelezen");
+                if (m.ProdText != null) st += "  ·  " + m.ProdText + (Ds2.LikelyReplaced(m, ds2Modules) ? " " + Lang.T("(later vervangen?)") : "");
+                it.SubItems.Add(st);
+                it.ForeColor = m.HasFaults == true ? Color.Firebrick : m.HasFaults == false ? Color.DarkGreen : Color.DimGray;
+                lvReady.Items.Add(it);
+            }
+            lvReady.EndUpdate();
         }
 
         private async Task RunDs2JobAsync(Func<CancellationToken, Task> job)
@@ -807,6 +854,7 @@ namespace OBD2Scanner
                 modCts = null;
                 btnModStop.Enabled = false;
                 ShowDs2Modules();
+                ShowDs2Overview();
             }
         }
 
@@ -1695,6 +1743,7 @@ namespace OBD2Scanner
 
         private async Task RefreshOverviewAsync()
         {
+            if (ds2 != null) { await ReadDs2FaultsAsync(); return; }   // DS2: foutgeheugens opnieuw lezen, Overzicht volgt vanzelf
             info["Protocol"].Text = elm.ProtocolName;
             info["Adapter"].Text = elm.AdapterVersion;
             info["Verbinding"].Text = elm.LinkDescription;
@@ -1732,6 +1781,7 @@ namespace OBD2Scanner
             await UpdateVoltageAsync();
 
             var ms = await obd.ReadMonitorStatusAsync();
+            ShowReadinessFrame();
             lvReady.BeginUpdate();
             lvReady.Items.Clear();
             if (ms == null)
@@ -2258,17 +2308,22 @@ namespace OBD2Scanner
             var vi = VinDecoder.Decode(vin);
             if (!vi.Valid) { Msg.Show(this, vi.Error, "VIN decoderen", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
             info["VIN (chassisnummer)"].Text = vi.Vin + (obd == null ? "  (handmatig ingevoerd)" : "");
-            if (obd != null && currentVehicle != null && string.IsNullOrEmpty(currentVehicle.Vin))
+            bool connected = obd != null || ds2 != null;
+            if (connected && currentVehicle != null && string.IsNullOrEmpty(currentVehicle.Vin))
             {
                 currentVehicle.Vin = vi.Vin;
                 FillFromVin(currentVehicle, vi);
                 SaveGarage();
             }
-            else if (obd == null) currentVehicle = garage.FindByVin(vi.Vin);
+            else if (!connected) currentVehicle = garage.FindByVin(vi.Vin);
             ShowVehicle(vi.Vin);
-            SelectProfileForVin(vi.Vin);
-            ApplyVehicleProfile();
+            if (ds2 == null)
+            {
+                SelectProfileForVin(vi.Vin);
+                ApplyVehicleProfile();
+            }
             FillGarageList();
+            ShowDs2Overview();   // bij DS2: VIN en auto direct op het Overzicht
             tabs.SelectedTab = pageOverview;
         }
 
