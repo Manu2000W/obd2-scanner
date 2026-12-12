@@ -35,7 +35,6 @@ Prijzen zijn indicatief en verschillen per winkel.
 |---------|-------------|
 | **Goedkope ELM327-klonen** (vaak "v1.5" of "v2.1", ± € 20) | Basis-OBD2 (motorfoutcodes, live data) werkt meestal wel, maar *Alle modules* en *BMW/Mini* vaak niet: klonen missen commando's of verwerken lange berichten slecht. Ook trager. |
 | **Alleen Bluetooth LE** (bijv. OBDLink CX, veel "iPhone-adapters") | Geen COM-poort in Windows, dus niet bruikbaar met deze app. |
-| **Wifi-adapters** (bijv. KW903) | Worden (nog) niet ondersteund. |
 | **ELS27-kabel** | Bedoeld voor Ford/Mazda met FORScan. |
 
 ### Wat heb je nodig voor welke functie?
@@ -50,6 +49,8 @@ Prijzen zijn indicatief en verschillen per winkel.
 | BMW met DS2 (bijv. E36/E38/E39) – **alle modules** (ABS, airbag, IKE, automaat …) | **K+DCAN- of KKL-kabel** (USB, FTDI-chip, schakelaar op K-line) + bij ronde stekker het verloopstuk; Aansluiting *BMW DS2-kabel* of *Automatisch*, daarna tabblad *Alle modules* |
 
 > De app is uitgebreid getest met de ingebouwde simulator, maar nog niet met al deze adapters. Ervaringen (wat wel/niet werkt met jouw adapter en auto) zijn welkom via [Issues](../../issues) – sla bij problemen het **Log**-tabblad op en voeg het toe.
+
+**Wifi-adapters** (bijv. KW903) werken ook: verbind de laptop eerst met het wifi-netwerk van de adapter (vaak *WiFi_OBDII*) en kies in de poortlijst *Wifi-adapter – 192.168.0.10:35000* (ander adres instelbaar). Let op: tijdens het verbonden zijn heeft de laptop via wifi meestal geen internet.
 
 **Bluetooth-tip:** koppel de adapter eerst in Windows (Instellingen → Bluetooth). Windows maakt dan twee COM-poorten aan; kies in de app *Automatisch zoeken* of probeer de "uitgaande" poort.
 ## Functies

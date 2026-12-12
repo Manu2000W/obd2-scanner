@@ -1255,3 +1255,18 @@ foutgeheugen niet gelezen	fault memory not read
 {0} – onderdeelnr. {1}	{0} – part no. {1}
 geen fouten	no faults
 GEEN ANTWOORD	NO ANSWER
+# Wifi-adapter
+Wifi-adapter  –  {0}	Wi-Fi adapter  –  {0}
+Wifi-adapter: ander adres…	Wi-Fi adapter: other address…
+Wifi-adapter	Wi-Fi adapter
+Adres van de wifi-adapter (host:poort). Meestal 192.168.0.10:35000; sommige adapters gebruiken 192.168.4.1:35000. Verbind de laptop eerst met het wifi-netwerk van de adapter.	Address of the Wi-Fi adapter (host:port). Usually 192.168.0.10:35000; some adapters use 192.168.4.1:35000. Connect the laptop to the adapter's Wi-Fi network first.
+Wifi-adapter zoeken op {0}:{1}...	Looking for a Wi-Fi adapter on {0}:{1}...
+Geen wifi-adres opgegeven.	No Wi-Fi address entered.
+Geen wifi-adapter bereikbaar op {0}:{1}.	No Wi-Fi adapter reachable on {0}:{1}.
+Is de laptop verbonden met het wifi-netwerk van de adapter (bv. 'WiFi_OBDII' of 'V-LINK')? Klopt het adres? (Meestal 192.168.0.10:35000.)	Is the laptop connected to the adapter's Wi-Fi network (e.g. 'WiFi_OBDII' or 'V-LINK')? Is the address correct? (Usually 192.168.0.10:35000.)
+Wifi-adapter op {0}:{1} niet bereikbaar: {2}	Wi-Fi adapter on {0}:{1} not reachable: {2}
+Op {0}:{1} antwoordt geen ELM327-adapter.	No ELM327 adapter answers on {0}:{1}.
+De wifi-verbinding met de adapter is verbroken.	The Wi-Fi connection to the adapter was lost.
+• Wifi-adapter: verbind de laptop eerst met het wifi-netwerk van de adapter (bv. 'WiFi_OBDII' of 'V-LINK'); het adres is meestal 192.168.0.10:35000.	• Wi-Fi adapter: connect the laptop to the adapter's Wi-Fi network first (e.g. 'WiFi_OBDII' or 'V-LINK'); the address is usually 192.168.0.10:35000.
+Een BMW DS2-kabel zit op een COM-poort (USB). Kies die poort of 'Automatisch zoeken'.	A BMW DS2 cable is on a COM port (USB). Choose that port or 'Search automatically'.
+Wifi {0}	Wi-Fi {0}

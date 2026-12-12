@@ -1,4 +1,4 @@
-﻿# GUI-test: opent het hoofdvenster in demo-modus, doorloopt de tabbladen en maakt schermafbeeldingen.
+# GUI-test: opent het hoofdvenster in demo-modus, doorloopt de tabbladen en maakt schermafbeeldingen.
 # Gebruik: powershell -STA -ExecutionPolicy Bypass -File tools\uitest.ps1
 param([string]$OutDir = "$PSScriptRoot\..\screenshots", [string]$Taal = "nl")
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -11,6 +11,7 @@ $BF = [Reflection.BindingFlags]'NonPublic,Instance'
 $global:uiErrors = New-Object System.Collections.ArrayList
 [Windows.Forms.Application]::add_ThreadException({ param($s, $e) [void]$global:uiErrors.Add($e.Exception.ToString()) })
 [Windows.Forms.Application]::EnableVisualStyles()
+[OBD2Scanner.Msg]::Suppress = $true   # nooit een melding op het scherm van de gebruiker
 [OBD2Scanner.Lang]::Load($Taal)
 try {
 $form = New-Object OBD2Scanner.MainForm

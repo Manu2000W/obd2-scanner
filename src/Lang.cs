@@ -342,18 +342,32 @@ namespace OBD2Scanner
     /// <summary>MessageBox met vertaling van tekst en titel.</summary>
     public static class Msg
     {
+        /// <summary>
+        /// Alleen voor automatische tests: meldingen niet tonen maar bewaren in <see cref="Suppressed"/>,
+        /// zodat een test nooit een venster op het scherm van de gebruiker zet. Antwoord: Cancel/No (veilig).
+        /// </summary>
+        public static bool Suppress { get; set; }
+        public static System.Collections.Generic.List<string> Suppressed { get; } = new System.Collections.Generic.List<string>();
+
+        private static DialogResult Do(Func<DialogResult> show, string text, string caption, MessageBoxButtons b)
+        {
+            if (!Suppress) return show();
+            lock (Suppressed) Suppressed.Add($"[{caption}] {text}");
+            return b == MessageBoxButtons.OK ? DialogResult.OK : b == MessageBoxButtons.YesNo ? DialogResult.No : DialogResult.Cancel;
+        }
+
         public static DialogResult Show(IWin32Window owner, string text)
-            => MessageBox.Show(owner, Lang.T(text));
+            => Do(() => MessageBox.Show(owner, Lang.T(text)), Lang.T(text), "", MessageBoxButtons.OK);
         public static DialogResult Show(IWin32Window owner, string text, string caption)
-            => MessageBox.Show(owner, Lang.T(text), Lang.T(caption));
+            => Do(() => MessageBox.Show(owner, Lang.T(text), Lang.T(caption)), Lang.T(text), Lang.T(caption), MessageBoxButtons.OK);
         public static DialogResult Show(IWin32Window owner, string text, string caption, MessageBoxButtons b)
-            => MessageBox.Show(owner, Lang.T(text), Lang.T(caption), b);
+            => Do(() => MessageBox.Show(owner, Lang.T(text), Lang.T(caption), b), Lang.T(text), Lang.T(caption), b);
         public static DialogResult Show(IWin32Window owner, string text, string caption, MessageBoxButtons b, MessageBoxIcon i)
-            => MessageBox.Show(owner, Lang.T(text), Lang.T(caption), b, i);
+            => Do(() => MessageBox.Show(owner, Lang.T(text), Lang.T(caption), b, i), Lang.T(text), Lang.T(caption), b);
         public static DialogResult Show(IWin32Window owner, string text, string caption, MessageBoxButtons b, MessageBoxIcon i, MessageBoxDefaultButton d)
-            => MessageBox.Show(owner, Lang.T(text), Lang.T(caption), b, i, d);
+            => Do(() => MessageBox.Show(owner, Lang.T(text), Lang.T(caption), b, i, d), Lang.T(text), Lang.T(caption), b);
         public static DialogResult Show(string text, string caption, MessageBoxButtons b, MessageBoxIcon i)
-            => MessageBox.Show(Lang.T(text), Lang.T(caption), b, i);
+            => Do(() => MessageBox.Show(Lang.T(text), Lang.T(caption), b, i), Lang.T(text), Lang.T(caption), b);
     }
 }
 

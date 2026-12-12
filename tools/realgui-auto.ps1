@@ -7,6 +7,7 @@ $settingsBackup = if (Test-Path $settingsFile) { [IO.File]::ReadAllBytes($settin
 $asm = [Reflection.Assembly]::LoadFrom((Resolve-Path "$PSScriptRoot\..\src\bin\Release\OBD2Scanner.exe"))
 $BF = [Reflection.BindingFlags]'NonPublic,Instance'
 [Windows.Forms.Application]::SetUnhandledExceptionMode([Windows.Forms.UnhandledExceptionMode]::ThrowException)
+[OBD2Scanner.Msg]::Suppress = $true   # nooit een melding op het scherm van de gebruiker
 [OBD2Scanner.Lang]::Load('nl')
 try {
     $form = New-Object OBD2Scanner.MainForm

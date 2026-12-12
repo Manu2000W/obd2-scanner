@@ -176,6 +176,7 @@ namespace OBD2Scanner
             cbPort = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = S(300) };
             btnRefreshPorts = new Button { Text = "↻", Width = S(32), Height = S(25) };
             btnRefreshPorts.Click += (s, e) => RefreshPorts();
+            cbPort.SelectedIndexChanged += (s, e) => OnPortChanged();
             new ToolTip().SetToolTip(btnRefreshPorts, Lang.T("Poortenlijst vernieuwen"));
             cbBaud = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = S(110) };
             cbBaud.Items.Add("Automatisch");
@@ -1545,17 +1546,44 @@ namespace OBD2Scanner
         // =====================================================================
         //  Verbinding
         // =====================================================================
+        private static readonly string WifiOther = Lang.T("Wifi-adapter: ander adres…");
+        private string wifiAddress = WifiLink.DefaultAddress;
+        private bool refreshingPorts;
+
         private void RefreshPorts()
         {
-            string prev = (cbPort.SelectedItem as PortItem)?.Port;
-            cbPort.Items.Clear();
-            var ports = PortInfo.GetPorts();
-            if (ports.Count == 0) { cbPort.Items.Add("(geen COM-poorten gevonden)"); cbPort.SelectedIndex = 0; return; }
-            cbPort.Items.Add(AutoPort);
-            foreach (var p in ports) cbPort.Items.Add(p);
-            int idx = cbPort.Items.Cast<object>().ToList().FindIndex(o => (o as PortItem)?.Port == prev);
-            cbPort.SelectedIndex = idx >= 0 ? idx : 0;
+            refreshingPorts = true;
+            try
+            {
+                string prev = (cbPort.SelectedItem as PortItem)?.Port;
+                cbPort.Items.Clear();
+                cbPort.Items.Add(AutoPort);
+                foreach (var p in PortInfo.GetPorts()) cbPort.Items.Add(p);
+                cbPort.Items.Add(PortItem.Wifi(wifiAddress));   // wifi-adapter (ELM327 via TCP)
+                cbPort.Items.Add(WifiOther);
+                int idx = cbPort.Items.Cast<object>().ToList().FindIndex(o => (o as PortItem)?.Port == prev);
+                cbPort.SelectedIndex = idx >= 0 ? idx : 0;
+            }
+            finally { refreshingPorts = false; }
         }
+
+        /// <summary>'Wifi-adapter: ander adres…' gekozen: adres vragen en als wifi-poort selecteren.</summary>
+        private void OnPortChanged()
+        {
+            if (refreshingPorts || !Equals(cbPort.SelectedItem, WifiOther)) return;
+            string a = Prompt("Wifi-adapter",
+                "Adres van de wifi-adapter (host:poort). Meestal 192.168.0.10:35000; sommige adapters gebruiken 192.168.4.1:35000. " +
+                "Verbind de laptop eerst met het wifi-netwerk van de adapter.", wifiAddress, vin: false);
+            if (!string.IsNullOrWhiteSpace(a)) wifiAddress = a.Trim();
+            RefreshPorts();
+            int wi = cbPort.Items.Cast<object>().ToList().FindIndex(o => (o as PortItem)?.IsWifi == true);
+            if (wi >= 0) cbPort.SelectedIndex = wi;
+            SaveSettings();
+        }
+
+        /// <summary>Opent een OBD-2-adapter op een COM-poort of via wifi.</summary>
+        private IObdLink OpenObdLink(PortItem p, int baud)
+            => p.IsWifi ? (IObdLink)WifiLink.Open(p.Port, SetStatus) : SerialLink.OpenAuto(p.Port, baud, SetStatus);
 
         private async Task ConnectAsync()
         {
@@ -1566,15 +1594,17 @@ namespace OBD2Scanner
             {
                 bool autoPort = Equals(cbPort.SelectedItem, AutoPort);
                 List<PortItem> ports = chkDemo.Checked ? new List<PortItem>()
-                    : autoPort ? cbPort.Items.OfType<PortItem>().OrderBy(p => p.IsBluetooth).ToList()   // USB eerst, Bluetooth als laatste
+                    : autoPort ? cbPort.Items.OfType<PortItem>().OrderBy(p => p.IsWifi ? 2 : p.IsBluetooth ? 1 : 0).ToList()   // USB, dan Bluetooth, dan wifi
                     : cbPort.SelectedItem is PortItem sel ? new List<PortItem> { sel }
                     : throw new InvalidOperationException("Kies eerst een COM-poort. Geen poort in de lijst? Sluit de adapter of kabel aan (of koppel hem via Bluetooth) en klik op ↻.");
 
                 // --- BMW DS2 (K+DCAN/KKL-kabel) ---
                 if (Kind == KindDs2)
                 {
+                    if (!chkDemo.Checked && !ports.Any(p => p.IsSerial))
+                        throw new InvalidOperationException("Een BMW DS2-kabel zit op een COM-poort (USB). Kies die poort of 'Automatisch zoeken'.");
                     IDs2Port dp = chkDemo.Checked ? new Ds2Simulator()
-                        : (IDs2Port)await Task.Run(() => FindDs2(ports.Where(p => !p.IsBluetooth).ToList()));
+                        : (IDs2Port)await Task.Run(() => FindDs2(ports.Where(p => p.IsSerial && !p.IsBluetooth).ToList()));
                     if (dp == null)
                         throw new IOException("Geen BMW DS2-kabel met een antwoordende auto gevonden.\n\n" + Ds2NotFoundTips);
                     await ConnectDs2Async(dp);
@@ -1592,7 +1622,7 @@ namespace OBD2Scanner
                     {
                         foreach (var p in ports)
                         {
-                            try { return (IObdLink)SerialLink.OpenAuto(p.Port, baud, SetStatus); }
+                            try { return OpenObdLink(p, baud); }
                             catch (Exception ex) { errors.Add(p.Port + ": " + ex.Message.Split('\n')[0]); }
                         }
                         return null;
@@ -1602,7 +1632,7 @@ namespace OBD2Scanner
                         // Automatisch: geen OBD-2-adapter? Kijk of er een BMW DS2-kabel aan een auto hangt.
                         if (Kind == KindAuto)
                         {
-                            var dp = await Task.Run(() => FindDs2(ports.Where(p => !p.IsBluetooth).ToList()));
+                            var dp = await Task.Run(() => FindDs2(ports.Where(p => p.IsSerial && !p.IsBluetooth).ToList()));
                             if (dp != null)
                             {
                                 Log("Geen OBD-2-adapter gevonden, wel een BMW DS2-kabel met een antwoordende auto op " + dp.PortName);
@@ -1614,11 +1644,13 @@ namespace OBD2Scanner
                             (Kind == KindAuto ? "Geen OBD-2-adapter en ook geen BMW DS2-kabel met een antwoordende auto gevonden." : "Geen ELM327-adapter gevonden.") +
                             "\n\n" + string.Join("\n", errors) +
                             "\n\nTips:\n• OBD-2-adapter: aangesloten (USB) of gekoppeld (Bluetooth), en contact aan? Bij Bluetooth zijn er vaak twee poorten: probeer beide.\n" +
-                            "• Laat de baudrate op 'Automatisch' staan.\n" + (Kind == KindAuto ? Ds2NotFoundTips : ""));
+                            "• Laat de baudrate op 'Automatisch' staan.\n" +
+                            "• Wifi-adapter: verbind de laptop eerst met het wifi-netwerk van de adapter (bv. 'WiFi_OBDII' of 'V-LINK'); het adres is meestal 192.168.0.10:35000.\n" +
+                            (Kind == KindAuto ? Ds2NotFoundTips : ""));
                     }
                     if (autoPort)
                     {
-                        string found = link.Description.Split(' ')[0];
+                        string found = link is WifiLink ? link.Description.Split(' ').Last() : link.Description.Split(' ')[0];
                         int fi = cbPort.Items.Cast<object>().ToList().FindIndex(o => (o as PortItem)?.Port == found);
                         if (fi >= 0) cbPort.SelectedIndex = fi;
                         Log("Adapter automatisch gevonden op " + found);
@@ -2856,6 +2888,7 @@ namespace OBD2Scanner
             {
                 if (!File.Exists(SettingsFile)) return;
                 var d = File.ReadAllLines(SettingsFile).Select(l => l.Split(new[] { '=' }, 2)).Where(p => p.Length == 2).ToDictionary(p => p[0], p => p[1]);
+                if (d.TryGetValue("wifi", out var wa) && wa.Trim().Length > 0 && wa.Trim() != wifiAddress) { wifiAddress = wa.Trim(); RefreshPorts(); }
                 if (d.TryGetValue("poort", out var port))
                 {
                     int i = cbPort.Items.Cast<object>().ToList().FindIndex(o => (o as PortItem)?.Port == port);
@@ -2884,6 +2917,7 @@ namespace OBD2Scanner
                     "protocol=" + cbProtocol.SelectedIndex,
                     "demo=" + (chkDemo.Checked ? "1" : "0"),
                     "aansluiting=" + cbKind.SelectedIndex,
+                    "wifi=" + wifiAddress,
                     "taal=" + chosenLanguage,
                     "updateRepo=" + txtUpdateRepo.Text.Trim(),
                     "updateAuto=" + (chkUpdateAuto.Checked ? "1" : "0"),

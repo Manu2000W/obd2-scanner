@@ -11,8 +11,16 @@ namespace OBD2Scanner
     {
         public string Port { get; set; }
         public string Friendly { get; set; }
+        /// <summary>Wifi-adapter: Port is dan "host:poort" (bv. 192.168.0.10:35000).</summary>
+        public bool IsWifi { get; set; }
         public bool IsBluetooth => Friendly != null && Friendly.IndexOf("bluetooth", StringComparison.OrdinalIgnoreCase) >= 0;
-        public override string ToString() => Friendly != null ? $"{Port}  –  {Friendly.Replace($"({Port})", "").Trim()}" : Port;
+        /// <summary>Een echte seriële (COM-)poort, geschikt voor een DS2-kabel.</summary>
+        public bool IsSerial => !IsWifi;
+        public override string ToString()
+            => IsWifi ? $"Wifi-adapter  –  {Port}"
+             : Friendly != null ? $"{Port}  –  {Friendly.Replace($"({Port})", "").Trim()}" : Port;
+
+        public static PortItem Wifi(string address) => new PortItem { Port = address, IsWifi = true };
     }
 
     public static class PortInfo
