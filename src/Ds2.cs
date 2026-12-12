@@ -90,12 +90,36 @@ namespace OBD2Scanner
             [0x32] = "Automaat (EGS)",
             [0x44] = "Startonderbreker (EWS)",
             [0x56] = "Remmen (ABS/ASC/DSC)",
+            [0x50] = "Multifunctiestuur (MFL)",
             [0x5B] = "Klimaatregeling (IHKA)",
             [0x60] = "Parkeersensoren (PDC)",
+            [0x68] = "Radio",
             [0x80] = "Instrumentenpaneel (IKE/KOMBI)",
             [0xA4] = "Airbag (MRS)",
+            [0xC0] = "Info-display (MID)",
             [0xD0] = "Lichtmodule (LCM/LSZ)",
         };
+
+        /// <summary>
+        /// BMW-onderdeelnummer uit het DS2-identificatieantwoord: ofwel ASCII (o.a. DME: "1429861…"),
+        /// ofwel BCD in de eerste 4 bytes waarvan de eerste nibble geen deel van het nummer is (88 37 86 34 → 8 378 634).
+        /// </summary>
+        public static string PartNumber(byte[] p)
+        {
+            if (p == null || p.Length < 4) return null;
+            string digits;
+            if (p.Take(7).All(b => b >= '0' && b <= '9'))
+                digits = Encoding.ASCII.GetString(p, 0, 7);
+            else
+            {
+                var sb = new StringBuilder();
+                for (int i = 0; i < 4; i++) { sb.Append((p[i] >> 4).ToString("X")); sb.Append((p[i] & 0x0F).ToString("X")); }
+                digits = sb.ToString().Substring(1);
+                if (!digits.All(char.IsDigit)) return null;
+            }
+            if (digits.Trim('0').Length == 0) return null;
+            return $"{digits[0]} {digits.Substring(1, 3)} {digits.Substring(4, 3)}";
+        }
 
         public static string ModuleName(byte a) => Modules.TryGetValue(a, out var n) ? n : "Onbekende module";
 
@@ -258,7 +282,11 @@ namespace OBD2Scanner
         }
 
         public static string FormatIdent(Ds2Response r)
-            => r.Ok ? $"{Ds2.Ascii(r.Payload).Trim()}   [{Ds2.Hex(r.Payload)}]" : r.StatusText;
+        {
+            if (!r.Ok) return r.StatusText;
+            string part = Ds2.PartNumber(r.Payload);
+            return (part != null ? "onderdeelnr. " + part + "   " : "") + $"[{Ds2.Hex(r.Payload)}]";
+        }
 
         public async Task ReadFaultsAsync(Ds2Module m)
         {
@@ -266,7 +294,7 @@ namespace OBD2Scanner
             if (!r.Ok) { m.Faults = r.Error ?? r.StatusText; m.HasFaults = null; return; }
             var p = r.Payload;
             // Veel regeleenheden geven eerst het aantal fouten; de opbouw daarna verschilt per regeleenheid.
-            if (p.Length == 0 || (p.Length == 1 && p[0] == 0)) { m.Faults = "Geen fouten"; m.HasFaults = false; return; }
+            if (p.Length == 0 || p.All(b => b == 0)) { m.Faults = "Geen fouten"; m.HasFaults = false; return; }
             m.HasFaults = true;
             m.Faults = (p.Length > 1 && p[0] > 0 && p[0] <= 50 ? $"{p[0]} fout(en)? – " : "") + "ruwe data: " + Ds2.Hex(p);
         }
