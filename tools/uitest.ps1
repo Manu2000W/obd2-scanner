@@ -12,6 +12,7 @@ $global:uiErrors = New-Object System.Collections.ArrayList
 [Windows.Forms.Application]::add_ThreadException({ param($s, $e) [void]$global:uiErrors.Add($e.Exception.ToString()) })
 [Windows.Forms.Application]::EnableVisualStyles()
 [OBD2Scanner.Lang]::Load($Taal)
+try {
 $form = New-Object OBD2Scanner.MainForm
 function F($n) { $form.GetType().GetField($n, $BF).GetValue($form) }
 function M($n, $a = @()) { $form.GetType().GetMethod($n, $BF).Invoke($form, $a) }
@@ -34,6 +35,11 @@ Wait (M 'RunAsync' @('Foutcodes lezen', [Func[Threading.Tasks.Task]] { M 'ReadDt
 Wait (M 'ReadFreezeFrameAsync'); Pump 300
 "DTC-rijen: " + (F 'lvDtc').Items.Count + "  freeze-rijen: " + (F 'lvFreeze').Items.Count
 Shot "2-foutcodes.png"
+$tabs.SelectedTab = (F 'pageTests'); Pump 300
+Wait (M 'RunAsync' @('Testresultaten lezen', [Func[Threading.Tasks.Task]] { M 'ReadTestsAsync' }, $null)); Pump 300
+"Testresultaten: " + (F 'lvTests').Items.Count + " rijen | " + (F 'stState').Text
+foreach ($it in (F 'lvTests').Items) { "   " + (($it.SubItems | ForEach-Object { $_.Text }) -join ' | ') }
+Shot "2b-sondes-tests.png"
 Wait (M 'DisconnectAsync'); Pump 300; Wait (M 'ConnectAsync'); Pump 500
 "Na opnieuw verbinden: " + (F 'currentVehicle').DisplayName + ", garage: " + (F 'garage').Vehicles.Count + " auto(s)"
 $gv = (F 'garage').Vehicles[0]; $gv.Name = "Mijn Golf"; $gv.Plate = "AB-123-C"; $gv.Notes = "Testnotitie"
@@ -67,6 +73,7 @@ $tabs.SelectedTab = (F 'pageLive'); Pump 300
 $live = M 'ToggleLiveAsync'
 Pump 10000
 Shot "3-livedata.png"
+foreach ($li in (F 'liveItems')) { if ($li.Def.IsText) { "Live tekst: " + $li.Def.Name + " = " + $li.Row.Cells['Value'].Value } }
 M 'PopOutChart'; Pump 3000
 $cw = F 'chartWindow'
 $bmp = New-Object Drawing.Bitmap $cw.Width, $cw.Height; $cw.DrawToBitmap($bmp, (New-Object Drawing.Rectangle 0, 0, $cw.Width, $cw.Height)); $bmp.Save("$OutDir\3b-grafiek-venster.png"); $bmp.Dispose()
@@ -89,7 +96,10 @@ Shot "10-help-updates.png"
 (F 'chkUpdateAuto').Checked = $true
 $form.GetType().GetField("chosenLanguage", $BF).SetValue($form, "nl")   # eigen taalinstelling niet wijzigen
 $form.Close(); Pump 2000
-if ($settingsBackup) { [IO.File]::WriteAllBytes($settingsFile, $settingsBackup) } else { Remove-Item $settingsFile -ErrorAction SilentlyContinue }
+} finally {
+    # Altijd de eigen instellingen terugzetten, ook als de test halverwege misgaat.
+    if ($settingsBackup) { [IO.File]::WriteAllBytes($settingsFile, $settingsBackup) } else { Remove-Item $settingsFile -ErrorAction SilentlyContinue }
+}
 "Garagebestand: " + (Test-Path $testGarage) + ", " + (Get-Item $testGarage).Length + " bytes"
 "Fouten tijdens test: " + $global:uiErrors.Count
 $global:uiErrors | Select-Object -First 3 | % { ($_ -split "`n" | Select-Object -First 8) -join "`n" }

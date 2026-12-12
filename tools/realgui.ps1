@@ -7,6 +7,7 @@ $asm = [Reflection.Assembly]::LoadFrom((Resolve-Path "$PSScriptRoot\..\src\bin\R
 $BF = [Reflection.BindingFlags]'NonPublic,Instance'
 [Windows.Forms.Application]::SetUnhandledExceptionMode([Windows.Forms.UnhandledExceptionMode]::ThrowException)
 [OBD2Scanner.Lang]::Load('nl')
+try {
 $form = New-Object OBD2Scanner.MainForm
 function F($n) { $form.GetType().GetField($n, $BF).GetValue($form) }
 function M($n, $a = @()) { $form.GetType().GetMethod($n, $BF).Invoke($form, $a) }
@@ -24,6 +25,10 @@ $info = F 'info'; foreach ($k in 'Protocol', 'VIN (chassisnummer)', 'Kalibratie-
 "  MIL: " + (F 'lblMil').Text
 Wait (M 'RunAsync' @('Foutcodes lezen', [Func[Threading.Tasks.Task]] { M 'ReadDtcsAsync' }, $null))
 "Foutcodes: " + (F 'lvDtc').Items.Count + " rijen, status: " + (F 'stState').Text
+(F 'tabs').SelectedTab = (F 'pageTests'); Pump 300
+$sw = [Diagnostics.Stopwatch]::StartNew(); Wait (M 'RunAsync' @('Testresultaten lezen', [Func[Threading.Tasks.Task]] { M 'ReadTestsAsync' }, $null)) 180000
+"Testresultaten ($($sw.ElapsedMilliseconds) ms): " + (F 'stState').Text
+foreach ($it in (F 'lvTests').Items) { "   " + (($it.SubItems | ForEach-Object { $_.Text }) -join ' | ') }
 (F 'tabs').SelectedTab = (F 'pageLive'); Pump 300
 $live = M 'ToggleLiveAsync'; Pump 10000
 foreach ($li in (F 'liveItems')) { "  live: " + (($li.Row.Cells | ForEach-Object { "$($_.FormattedValue)" }) -join ' | ') }
@@ -31,4 +36,7 @@ Wait (M 'StopLiveAsync'); Wait $live
 "Live: " + (F 'lblRate').Text
 "--- log (laatste regels)"; ((F 'txtLog').Text -split "`r`n" | Select-Object -Last 15) -join "`n"
 Wait (M 'DisconnectAsync'); $form.Close(); $form.Dispose()
-if ($settingsBackup) { [IO.File]::WriteAllBytes($settingsFile, $settingsBackup) }
+} finally {
+    # Altijd de eigen instellingen terugzetten, ook als de test halverwege misgaat.
+    if ($settingsBackup) { [IO.File]::WriteAllBytes($settingsFile, $settingsBackup) }
+}

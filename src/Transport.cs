@@ -316,6 +316,23 @@ namespace OBD2Scanner
                 case 0x07: return DtcResponse(0x47, pending);
                 case 0x0A: return DtcResponse(0x4A, permanent);
                 case 0x04: stored.Clear(); pending.Clear(); return Frame(new byte[] { 0x44 });
+                case 0x06:
+                {
+                    // Testresultaten (CAN-formaat): records MID TID UAS waarde min max.
+                    byte[] R(int mid, int tid, int uas, int v, int min, int max) =>
+                        new[] { (byte)mid, (byte)tid, (byte)uas, (byte)(v >> 8), (byte)v, (byte)(min >> 8), (byte)min, (byte)(max >> 8), (byte)max };
+                    var msg = new List<byte> { 0x46 };
+                    switch (c)
+                    {
+                        case "0600": msg.AddRange(new byte[] { 0x00, 0xC0, 0x00, 0x00, 0x01 }); break;   // MID 01, 02 (+ 20 volgt)
+                        case "0620": msg.AddRange(new byte[] { 0x20, 0x80, 0x00, 0x00, 0x00 }); break;   // MID 21
+                        case "0601": msg.AddRange(R(0x01, 0x05, 0x10, 72, 0, 400)); msg.AddRange(R(0x01, 0x06, 0x10, 85, 0, 400)); break;
+                        case "0602": msg.AddRange(R(0x02, 0x07, 0x0A, 410, 0, 3279)); break;
+                        case "0621": msg.AddRange(R(0x21, 0x80, 0x24, 220, 0, 180)); break;
+                        default: return "NO DATA";
+                    }
+                    return Frame(msg.ToArray());
+                }
                 case 0x09:
                 {
                     int pid = c.Length >= 4 ? Convert.ToInt32(c.Substring(2, 2), 16) : 0;

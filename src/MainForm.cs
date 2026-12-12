@@ -30,7 +30,7 @@ namespace OBD2Scanner
         private int termHistoryPos;
         private readonly float scale;
 
-        private static readonly int[] DefaultLivePids = { 0x0C, 0x0D, 0x05, 0x04, 0x11, 0x0F, 0x10, 0x0B, 0x42 };
+        private static readonly int[] DefaultLivePids = { 0x0C, 0x0D, 0x05, 0x04, 0x11, 0x0F, 0x10, 0x0B, 0x42, 0x03 };
         private static readonly Color[] Palette =
         {
             Color.FromArgb(31, 119, 180), Color.FromArgb(214, 39, 40), Color.FromArgb(44, 160, 44), Color.FromArgb(255, 127, 14)
@@ -215,6 +215,7 @@ namespace OBD2Scanner
             tabs.TabPages.Add(pageOverview = BuildOverviewPage());
             tabs.TabPages.Add(pageGarage = BuildGaragePage());
             tabs.TabPages.Add(pageDtc = BuildDtcPage());
+            tabs.TabPages.Add(pageTests = BuildTestsPage());
             tabs.TabPages.Add(pageModules = BuildModulesPage());
             tabs.TabPages.Add(pageOlder = BuildOlderCarsPage());
             tabs.TabPages.Add(pageLive = BuildLivePage());
@@ -343,6 +344,73 @@ namespace OBD2Scanner
             Stack(page, split, bar);
             page.Controls.Add(lblDtcInfo);
             return page;
+        }
+
+        // ---------------- Sondes & testresultaten (mode 05/06) ----------------
+        private TabPage pageTests;
+        private ListView lvTests;
+        private Label lblTests;
+
+        private TabPage BuildTestsPage()
+        {
+            var page = new TabPage("Sondes & tests") { Padding = new Padding(S(6)) };
+            var bar = Bar(Btn("Testresultaten lezen", b => RunAsync("Testresultaten lezen", ReadTestsAsync, b)));
+            lvTests = MakeList(("Monitor", 190), ("Test", 260), ("Waarde", 90), ("Min", 80), ("Max", 80), ("Eenheid", 80), ("Resultaat", 140), ("Bron", 80));
+            foreach (int c in new[] { 2, 3, 4 }) lvTests.Columns[c].TextAlign = HorizontalAlignment.Right;
+            lblTests = new Label
+            {
+                Dock = DockStyle.Top, Height = S(58), ForeColor = Color.DimGray, Padding = new Padding(S(4), S(2), S(4), 0),
+                Text = "De motorcomputer test zelf onder het rijden de lambdasondes, de katalysator, de EVAP en meer. Hier zie je de laatste " +
+                       "meetwaarden met de grenzen van de fabrikant: zo zie je slijtage voordat het motorlampje aangaat. Na het wissen van " +
+                       "foutcodes of een losgekoppelde accu zijn de resultaten leeg tot de auto weer een rit heeft gemaakt."
+            };
+            Stack(page, lvTests, bar, lblTests);
+            return page;
+        }
+
+        private async Task ReadTestsAsync()
+        {
+            lvTests.Items.Clear();
+            var all = new List<TestResult>();
+            byte? sensors = null;
+            if (supported.Contains(0x13))
+            {
+                var d = await obd.ReadPidAsync(0x13);
+                if (d != null && d.Length > 0) sensors = d[0];
+            }
+            all.AddRange(await ObdTests.ReadMode06Async(elm, SetStatus));
+            if (!elm.IsCan) all.AddRange(await ObdTests.ReadMode05Async(elm, sensors, SetStatus));
+
+            lvTests.BeginUpdate();
+            foreach (var r in all)
+            {
+                var it = new ListViewItem(r.Monitor);
+                it.SubItems.Add(r.Test);
+                it.SubItems.Add(r.NoResult ? "–" : r.Value.ToString(r.Format));
+                it.SubItems.Add(r.Min?.ToString(r.Format) ?? "–");
+                it.SubItems.Add(r.Max?.ToString(r.Format) ?? "–");
+                it.SubItems.Add(r.Unit);
+                it.SubItems.Add(r.NoResult ? "nog geen meting" : r.Passed == null ? "–" : r.Passed.Value ? "✓ binnen grenzen" : "✗ buiten grenzen");
+                if (r.NoResult) it.ForeColor = Color.Gray;
+                it.SubItems.Add(r.Source);
+                if (r.Passed == false) it.ForeColor = Color.Firebrick;
+                else if (r.Passed == true) it.ForeColor = Color.DarkGreen;
+                lvTests.Items.Add(it);
+            }
+            lvTests.EndUpdate();
+            Lang.ApplyList(lvTests);
+
+            int bad = all.Count(r => r.Passed == false);
+            int none = all.Count(r => r.NoResult);
+            string summary = all.Count == 0
+                ? "Geen testresultaten: de auto biedt mode 05/06 niet aan, of de tests zijn nog niet uitgevoerd (rijd eerst een rit)."
+                : bad == 0 ? $"{all.Count} testresultaten, allemaal binnen de grenzen."
+                : $"{all.Count} testresultaten, waarvan {bad} buiten de grenzen.";
+            if (none > 0) summary += $" ({none} nog zonder meting)";
+            SetStatus(summary);
+            Log("Testresultaten: " + summary);
+            if (!elm.IsCan && all.Any(r => r.Source.StartsWith("06")))
+                Log("Let op: bij oudere protocollen (K-line) gebruikt mode 06 een schaal van de fabrikant; vergelijk de waarde alleen met de grens.");
         }
 
         // ---------------- Alle modules ----------------
@@ -2233,7 +2301,7 @@ namespace OBD2Scanner
                 foreach (var (def, v) in values)
                 {
                     var it = new ListViewItem(def.Name);
-                    it.SubItems.Add(v.ToString(def.Format));
+                    it.SubItems.Add(def.IsText ? def.Text(new[] { (byte)v }) : v.ToString(def.Format));
                     it.SubItems.Add(def.Unit);
                     lvFreeze.Items.Add(it);
                 }
@@ -2310,8 +2378,16 @@ namespace OBD2Scanner
             int charted = 0;
             foreach (var def in defs)
             {
-                int i = grid.Rows.Add(charted < 2, $"{def.Pid:X2}", def.Name, "…", def.Unit, "", "");
-                charted++;
+                bool chartIt = charted < 2 && !def.IsText;
+                int i = grid.Rows.Add(chartIt, $"{def.Pid:X2}", def.Name, "…", def.Unit, "", "");
+                if (def.IsText)
+                {
+                    // Statustekst: kleiner lettertype, mag over twee regels lopen.
+                    grid.Rows[i].Cells["Chart"].ReadOnly = true;
+                    grid.Rows[i].Cells["Value"].Style = new DataGridViewCellStyle { Font = new Font("Segoe UI", 8.5F, FontStyle.Bold), WrapMode = DataGridViewTriState.True, Alignment = DataGridViewContentAlignment.MiddleLeft };
+                    grid.Rows[i].Height = S(40);
+                }
+                else charted++;
                 var series = new Series("s" + def.Pid) { ChartType = SeriesChartType.FastLine, BorderWidth = 2, XValueType = ChartValueType.Double };
                 liveItems.Add(new LiveItem { Def = def, Row = grid.Rows[i], Series = series });
             }
@@ -2335,6 +2411,7 @@ namespace OBD2Scanner
             foreach (var it in liveItems)
             {
                 bool on = it.Row.Cells["Chart"].Value is bool b && b;
+                if (on && it.Def.IsText) { it.Row.Cells["Chart"].Value = false; continue; }
                 if (!on) continue;
                 if (idx >= 4)
                 {
@@ -2398,7 +2475,13 @@ namespace OBD2Scanner
                         var it = liveItems[i];
                         byte[] data = await obd.ReadPidAsync(it.Def.Pid);
                         double t = sw.Elapsed.TotalSeconds;
-                        if (it.Def.TryDecode(data, out double v))
+                        if (it.Def.IsText && data != null && data.Length >= it.Def.Bytes)
+                        {
+                            string txt = Lang.T(it.Def.Text(data));
+                            it.Row.Cells["Value"].Value = txt;
+                            values[i] = txt;
+                        }
+                        else if (it.Def.TryDecode(data, out double v))
                         {
                             it.Min = Math.Min(it.Min, v);
                             it.Max = Math.Max(it.Max, v);

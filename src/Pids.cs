@@ -13,6 +13,9 @@ namespace OBD2Scanner
         public int Bytes { get; set; }
         public Func<byte[], double> Calc { get; set; }
         public string Format { get; set; } = "0.##";
+        /// <summary>Voor statusparameters: tekst i.p.v. een getal (geen grafiek, geen min/max).</summary>
+        public Func<byte[], string> Text { get; set; }
+        public bool IsText => Text != null;
 
         public string Display => $"{Pid:X2}  {Name}";
         public override string ToString() => Display;
@@ -104,6 +107,13 @@ namespace OBD2Scanner
             };
 
             string[] o2 = { "B1S1", "B1S2", "B1S3", "B1S4", "B2S1", "B2S2", "B2S3", "B2S4" };
+            l.Add(new PidDef { Pid = 0x03, Name = "Brandstofsysteemstatus", Unit = "", Bytes = 1, Calc = A, Text = FuelSystem });
+            l.Add(new PidDef { Pid = 0x12, Name = "Secundaire lucht status", Unit = "", Bytes = 1, Calc = A, Text = SecondaryAir });
+            l.Add(new PidDef
+            {
+                Pid = 0x13, Name = "Aanwezige O2-sensoren", Unit = "", Bytes = 1, Calc = A,
+                Text = d => { var s = Enumerable.Range(0, 8).Where(i => (d[0] & (1 << i)) != 0).Select(i => o2[i]).ToList(); return s.Count == 0 ? "geen" : string.Join(", ", s); }
+            });
             for (int i = 0; i < 8; i++)
             {
                 l.Add(P(0x14 + i, $"O2-sensor {o2[i]} spanning", "V", 2, d => A(d) / 200, "0.000"));
@@ -111,6 +121,39 @@ namespace OBD2Scanner
                 l.Add(P(0x34 + i, $"Breedband O2-sensor {i + 1} lambda (stroomtype)", "λ", 4, d => AB(d) * 2 / 65536, "0.000"));
             }
             return l.OrderBy(p => p.Pid).ToList();
+        }
+
+        public static string FuelSystemState(int v)
+        {
+            switch (v)
+            {
+                case 0: return "–";
+                case 1: return "Open (motor koud)";
+                case 2: return "Gesloten (lambda actief)";
+                case 4: return "Open (vollast/uitrollen)";
+                case 8: return "Open (storing)";
+                case 16: return "Gesloten (fout terugkoppeling)";
+                default: return $"Onbekend ({v:X2})";
+            }
+        }
+
+        private static string FuelSystem(byte[] d)
+        {
+            string s = FuelSystemState(d[0]);
+            if (d.Length >= 2 && d[1] != 0) s += "  |  2: " + FuelSystemState(d[1]);
+            return s;
+        }
+
+        private static string SecondaryAir(byte[] d)
+        {
+            switch (d[0])
+            {
+                case 1: return "Vóór de katalysator";
+                case 2: return "Na de katalysator";
+                case 4: return "Buitenlucht of uit";
+                case 8: return "Pomp aan voor diagnose";
+                default: return $"Onbekend ({d[0]:X2})";
+            }
         }
     }
 

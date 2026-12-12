@@ -1119,3 +1119,66 @@ Lichtmodule (LCM/LSZ)	Light module (LCM/LSZ)
 Demo-modus (gesimuleerde BMW E39, DS2)	Demo mode (simulated BMW E39, DS2)
 
 Daarvoor heb je een USB-kabel met FTDI-chip nodig (vaak 'K+DCAN-kabel' genoemd): zie het tabblad 'BMW DS2 (K+DCAN-kabel)'.	For those you need a USB cable with an FTDI chip (often called a 'K+DCAN cable'): see the 'BMW DS2 (K+DCAN cable)' tab.
+
+# Sondes & tests, statusparameters
+Sondes & tests	Sensors & tests
+Testresultaten lezen	Read test results
+Resultaat	Result
+Bron	Source
+De motorcomputer test zelf onder het rijden de lambdasondes, de katalysator, de EVAP en meer. Hier zie je de laatste meetwaarden met de grenzen van de fabrikant: zo zie je slijtage voordat het motorlampje aangaat. Na het wissen van foutcodes of een losgekoppelde accu zijn de resultaten leeg tot de auto weer een rit heeft gemaakt.	While driving, the engine computer tests the O2 sensors, the catalyst, the EVAP system and more. Here you see the latest measurements with the manufacturer's limits, so you can spot wear before the check-engine light comes on. After clearing fault codes or disconnecting the battery, the results stay empty until the car has completed another drive.
+✓ binnen grenzen	✓ within limits
+✗ buiten grenzen	✗ outside limits
+Geen testresultaten: de auto biedt mode 05/06 niet aan, of de tests zijn nog niet uitgevoerd (rijd eerst een rit).	No test results: the car does not offer mode 05/06, or the tests have not run yet (drive the car first).
+{0} testresultaten, allemaal binnen de grenzen.	{0} test results, all within limits.
+{0} testresultaten, waarvan {1} buiten de grenzen.	{0} test results, {1} of them outside limits.
+Testresultaten: {0}	Test results: {0}
+Let op: bij oudere protocollen (K-line) gebruikt mode 06 een schaal van de fabrikant; vergelijk de waarde alleen met de grens.	Note: on older protocols (K-line), mode 06 uses a manufacturer-specific scale; only compare the value with the limit.
+Katalysator bank {0}	Catalyst bank {0}
+EGR bank {0}	EGR bank {0}
+VVT bank {0}	VVT bank {0}
+EVAP (lek 0,150")	EVAP (0.150" leak)
+EVAP (lek 0,090")	EVAP (0.090" leak)
+EVAP (lek 0,040")	EVAP (0.040" leak)
+EVAP (lek 0,020")	EVAP (0.020" leak)
+EVAP spoelstroom	EVAP purge flow
+Misfire algemeen	Misfire general
+Misfire cilinder {0}	Misfire cylinder {0}
+Roetfilter (DPF) bank {0}	Particulate filter (DPF) bank {0}
+NOx-opslagkatalysator bank {0}	NOx adsorber bank {0}
+NOx-katalysator bank {0}	NOx catalyst bank {0}
+Verwarmde katalysator bank {0}	Heated catalyst bank {0}
+Secundaire lucht {0}	Secondary air {0}
+Brandstofsysteem bank {0}	Fuel system bank {0}
+Turbodruk bank {0}	Boost pressure bank {0}
+Misfires gemiddeld (laatste 10 ritten)	Misfires average (last 10 drives)
+Misfires laatste/huidige rit	Misfires last/current drive
+Drempelspanning rijk → arm	Rich-to-lean threshold voltage
+Drempelspanning arm → rijk	Lean-to-rich threshold voltage
+Lage spanning voor schakeltijd	Low voltage for switch time
+Hoge spanning voor schakeltijd	High voltage for switch time
+Schakeltijd rijk → arm	Rich-to-lean switch time
+Schakeltijd arm → rijk	Lean-to-rich switch time
+Minimale sensorspanning	Minimum sensor voltage
+Maximale sensorspanning	Maximum sensor voltage
+Tijd tussen overgangen	Time between transitions
+Sensorperiode	Sensor period
+Fabrikanttest {0}	Manufacturer test {0}
+Test {0} (fabrikantschaal)	Test {0} (manufacturer scale)
+Component {0}	Component {0}
+ruw	raw
+Brandstofsysteemstatus	Fuel system status
+Secundaire lucht status	Secondary air status
+Aanwezige O2-sensoren	O2 sensors present
+Open (motor koud)	Open loop (engine cold)
+Gesloten (lambda actief)	Closed loop (O2 feedback)
+Open (vollast/uitrollen)	Open loop (full load/decel)
+Open (storing)	Open loop (system fault)
+Gesloten (fout terugkoppeling)	Closed loop (feedback fault)
+Vóór de katalysator	Upstream of catalyst
+Na de katalysator	Downstream of catalyst
+Buitenlucht of uit	Atmosphere or off
+Pomp aan voor diagnose	Pump on for diagnosis
+Onbekend ({0})	Unknown ({0})
+nog geen meting	not measured yet
+ ({0} nog zonder meting)	 ({0} not measured yet)
+({0} nog zonder meting)	({0} not measured yet)
