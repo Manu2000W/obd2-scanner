@@ -100,6 +100,63 @@ namespace OBD2Scanner
 
         // ---------- Voertuiginformatie (mode 09) ----------
         public Task<string> ReadVinAsync() => ReadMode9StringAsync(0x02);
+
+        /// <summary>
+        /// VIN rechtstreeks bij de motorcomputer opvragen voor auto's die het niet via mode 09 geven (alleen uitlezen):
+        /// CAN: UDS 22 F190, anders KWP2000 1A 90 op 7E0 (o.a. Suzuki).
+        /// K-line met KWP2000 (ISO 14230): 1A 90 functioneel, anders fysiek aan de motor (adres 10).
+        /// Niet bij ISO 9141 (o.a. Toyota): die motorcomputers kennen deze diensten niet.
+        /// </summary>
+        public async Task<string> ReadVinFromEcuAsync()
+        {
+            if (Elm.IsKwpKLine) return await ReadVinKwpKLineAsync();
+            if (!Elm.IsCan) return null;
+            try
+            {
+                foreach (var cmd in new[] { "ATH0", "ATAT0", "ATSTC8", "ATSH7E0", "ATCRA7E8", "ATFCSH7E0", "ATFCSD300000", "ATFCSM1" })
+                    await Elm.SendAsync(cmd, 1500);
+                foreach (var (req, prefix) in new[] { ("22F190", new byte[] { 0x62, 0xF1, 0x90 }), ("1A90", new byte[] { 0x5A, 0x90 }) })
+                {
+                    var p = (await Elm.QueryAsync(req, 4000)).FirstPayload(prefix);
+                    if (p == null) continue;
+                    string vin = Ascii(p);
+                    vin = new string(vin.Where(char.IsLetterOrDigit).ToArray()).ToUpperInvariant();
+                    if (vin.Length >= 17) return vin.Substring(vin.Length - 17);
+                }
+                return null;
+            }
+            finally
+            {
+                await Elm.RestoreSessionAsync();
+            }
+        }
+
+        private static string VinFrom(byte[] p)
+        {
+            if (p == null) return null;
+            string vin = new string(Ascii(p).Where(char.IsLetterOrDigit).ToArray()).ToUpperInvariant();
+            return vin.Length >= 17 ? vin.Substring(vin.Length - 17) : null;
+        }
+
+        private async Task<string> ReadVinKwpKLineAsync()
+        {
+            bool changedHeader = false;
+            try
+            {
+                // 1) Met de standaard (functionele) OBD-header. Een NO DATA herstelt Elm327 zelf (ATPC).
+                string vin = VinFrom((await Elm.QueryAsync("1A90", 6000)).FirstPayload(0x5A, 0x90));
+                if (vin != null) return vin;
+
+                // 2) Fysiek aan de motorcomputer: formaat 0x81 (fysiek), doel 0x10 (motor), bron 0xF1 (tester).
+                changedHeader = true;
+                await Elm.SendAsync("ATSH8110F1", 1500);
+                return VinFrom((await Elm.QueryAsync("1A90", 10000)).FirstPayload(0x5A, 0x90));
+            }
+            finally
+            {
+                if (changedHeader) await Elm.RestoreSessionAsync();
+            }
+        }
         public Task<string> ReadCalibrationIdAsync() => ReadMode9StringAsync(0x04);
         public Task<string> ReadEcuNameAsync() => ReadMode9StringAsync(0x0A);
 

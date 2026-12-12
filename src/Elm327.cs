@@ -279,6 +279,9 @@ namespace OBD2Scanner
             await SendAsync("0100", 10000);
         }
 
+        /// <summary>KWP2000 over de K-line (ISO 14230-4, protocol 4 of 5)?</summary>
+        public bool IsKwpKLine => ProtocolNumber.Length > 0 && "45".Contains(ProtocolNumber.Substring(0, 1));
+
         public bool IsCan =>ProtocolNumber.Length > 0 && "6789ABC".Contains(ProtocolNumber.Substring(0, 1).ToUpperInvariant());
 
         /// <summary>Standaard (functionele) header voor het actieve protocol.</summary>

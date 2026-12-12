@@ -34,6 +34,7 @@ try {
     }
     T 'Supported' { ($obd.GetSupportedPidsAsync(1).GetAwaiter().GetResult() | ForEach-Object { '{0:X2}' -f $_ }) -join ' ' }
     T 'VIN' { $obd.ReadVinAsync().GetAwaiter().GetResult() }
+    T 'VIN (uit ECU)' { $obd.ReadVinFromEcuAsync().GetAwaiter().GetResult() }
     T 'ECU-naam' { $obd.ReadEcuNameAsync().GetAwaiter().GetResult() }
     T 'CalID' { $obd.ReadCalibrationIdAsync().GetAwaiter().GetResult() }
     T 'Monitors' { $obd.ReadMonitorStatusAsync().GetAwaiter().GetResult() | Out-String }

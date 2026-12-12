@@ -228,7 +228,14 @@ namespace OBD2Scanner
             // 2) KWP2000: readDTCByStatus
             if (m.Method == null || m.Method == "KWP")
             {
-                var r = await QueryAsync(m, Profile.KwpRead, 6000);
+                // KWP2000 readDTCByStatus kent meerdere vormen; sommige ECU's (o.a. Suzuki) weigeren de ene vorm met
+                // NRC 12 (formaat niet ondersteund) en accepteren een andere. Probeer dan de gangbare varianten.
+                ObdResponse r = null;
+                foreach (string req in new[] { Profile.KwpRead, "1800FF00", "1802FF00", "1800FFFF" }.Distinct())
+                {
+                    r = await QueryAsync(m, req, 6000);
+                    if (r.FirstPayload(0x58) != null || !(r.NegativeCode is byte nrc && (nrc == 0x12 || nrc == 0x31))) break;
+                }
                 var p = r.FirstPayload(0x58);
                 if (p != null)
                 {

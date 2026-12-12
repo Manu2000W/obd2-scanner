@@ -1197,3 +1197,4 @@ Junction box (JBE/JBBF)	Junction box (JBE/JBBF)
 Brandstofpompregeling (EKPS)	Fuel pump control (EKPS)
 Dakfunctiecentrum (FZD)	Roof function centre (FZD)
 Navigatie / radio (CIC/CCC)	Navigation / radio (CIC/CCC)
+VIN niet via OBD mode 09, wel rechtstreeks uit de motorcomputer gelezen: {0}	VIN not available via OBD mode 09, read directly from the engine computer instead: {0}

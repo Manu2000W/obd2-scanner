@@ -1,4 +1,4 @@
-param([string]$Port = 'COM4', [string]$Dtc = '18,56,63', [string]$Info = '60,61', [string]$Exe = "$PSScriptRoot\..\src\bin\Release\OBD2Scanner.exe")
+param([string]$Port = 'COM4', [string]$Dtc = '18,56,63', [string]$Info = '60,61', [string]$Exe = "$PSScriptRoot\..\src\bin\Release\OBD2Scanner.exe", [string]$Profile = 'BMW')
 # Toont het ruwe verkeer bij foutcodes lezen en module-info voor enkele BMW-modules (alleen uitlezen).
 $asm = [Reflection.Assembly]::LoadFrom((Resolve-Path $Exe))
 Add-Type -TypeDefinition @'
@@ -15,10 +15,14 @@ $elm = [Activator]::CreateInstance($asm.GetType('OBD2Scanner.Elm327'), @($link))
 $elm.add_Traffic([Delegate]::CreateDelegate([Action[bool, string]], $log, 'Tr'))
 try {
     $elm.InitializeAsync('0', $null, $null).GetAwaiter().GetResult()
-    $prof = $asm.GetType('OBD2Scanner.VehicleProfile')::BuiltIn() | Where-Object { $_.Name -like 'BMW*' } | Select-Object -First 1
+    $prof = $asm.GetType('OBD2Scanner.VehicleProfile')::BuiltIn() | Where-Object { $_.Name -like "$Profile*" } | Select-Object -First 1
     $sc = [Activator]::CreateInstance($asm.GetType('OBD2Scanner.ModuleScanner'), [object[]]@($elm, $prof.psobject.BaseObject))
     $mt = $asm.GetType('OBD2Scanner.EcuModule')
-    function Mod($a) { $m = [Activator]::CreateInstance($mt); $m.Address = $a; $m.Extended = $true; $m.RequestId = 0x6F1; $m.ResponseId = 0x600 + $a; $m.Name = $prof.ModuleName($a); $m }
+    function Mod($a) {
+        $m = [Activator]::CreateInstance($mt); $m.Address = $a; $m.Name = $prof.ModuleName($a)
+        if ($prof.IsBmw) { $m.Extended = $true; $m.RequestId = 0x6F1; $m.ResponseId = 0x600 + $a } else { $m.RequestId = $a; $m.ResponseId = $a + 8 }
+        $m
+    }
     foreach ($a in $Dtc -split ',' | Where-Object { $_ }) {
         $m = Mod ([Convert]::ToInt32($a, 16)); "== Foutcodes $a"
         $log.On = $true

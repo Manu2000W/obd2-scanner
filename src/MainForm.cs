@@ -1607,6 +1607,11 @@ namespace OBD2Scanner
                 : "onbekend";
 
             string vin = await obd.ReadVinAsync();
+            if (vin == null && !elm.IsDemo)
+            {
+                vin = await obd.ReadVinFromEcuAsync();
+                if (vin != null) Log("VIN niet via OBD mode 09, wel rechtstreeks uit de motorcomputer gelezen: " + vin);
+            }
             info["VIN (chassisnummer)"].Text = vin ?? "(niet beschikbaar – gebruik 'VIN decoderen…')";
             ShowVehicle(vin);
             if (!elm.IsDemo) SelectProfileForVin(vin);
