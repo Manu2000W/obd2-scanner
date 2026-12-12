@@ -75,12 +75,20 @@ $toy = F 'pageToyota'; $toy.Parent.SelectedTab = $toy; Pump 300
 Shot "7-lexus-toyota.png"
 $bmw = F 'pageBmw'; $bmw.Parent.SelectedTab = $bmw; Pump 300
 Shot "8-bmw.png"
-$d = F 'pageDs2'; $d.Parent.SelectedTab = $d; Pump 300
-(F 'chkDs2Demo').Checked = $true; M 'ConnectDs2'; Pump 200
-Wait (M 'RunDs2Async' @([Func[Threading.Tasks.Task]] { M 'ScanDs2Async' })) 60000; Pump 300
-"DS2: " + (F 'lvDs2').Items.Count + " rijen, " + (F 'lblDs2').Text
+# BMW DS2 via dezelfde bovenbalk: Aansluiting = BMW DS2 (demo)
+Wait (M 'DisconnectAsync'); Pump 300
+(F 'cbKind').SelectedIndex = 2; Pump 100
+"DS2-bovenbalk: baudrate actief=" + (F 'cbBaud').Enabled + ", protocol actief=" + (F 'cbProtocol').Enabled
+Wait (M 'ConnectAsync') 120000; Pump 500
+"DS2: " + (F 'lvDs2').Items.Count + " rijen, " + (F 'lblModProgress').Text + " | lijst zichtbaar=" + (F 'lvDs2').Visible + ", tab=" + $tabs.SelectedTab.Text
+"DS2 status: " + (F 'stAdapter').Text + " | " + (F 'stProtocol').Text + " | live-knop actief=" + (F 'btnLive').Enabled
+"DS2 overzicht: " + (F 'lblMil').Text + " | auto: " + (F 'info')['Voertuig'].Text
 Shot "11-bmw-ds2.png"
-M 'DisconnectDs2'
+Wait (M 'DisconnectAsync'); Pump 300
+(F 'cbKind').SelectedIndex = 0; Pump 100
+Wait (M 'ConnectAsync'); Pump 500
+$tabs.SelectedTab = (F 'pageModules'); Pump 300
+"Terug naar OBD-2: " + (F 'stProtocol').Text + " | modulelijst zichtbaar=" + (F 'lvModules').Visible + ", DS2-lijst zichtbaar=" + (F 'lvDs2').Visible
 $tabs.SelectedTab = (F 'pageLive'); Pump 300
 $live = M 'ToggleLiveAsync'
 Pump 10000
@@ -94,6 +102,8 @@ $cw.Close(); Pump 500
 "Na sluiten: grafiek terug=" + ((F 'chart').Parent -eq (F 'liveSplit').Panel2) + ", knop=" + (F 'btnChartPopup').Text
 Wait (M 'StopLiveAsync'); Wait $live
 "Live: " + (F 'lblRate').Text
+"Live status: " + (F 'stState').Text
+((F 'txtLog').Text -split "`r`n" | Where-Object { $_ -match 'Live data gestopt|Details:' }) | Select-Object -First 3
 $tabs.SelectedTab = (F 'pageGarage'); M 'FillGarageList' @($gv); Pump 300
 Shot "9-mijn-autos.png"
 $tabs.SelectedTab = (F 'pageAdvanced'); Pump 300

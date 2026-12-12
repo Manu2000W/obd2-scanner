@@ -158,6 +158,24 @@ namespace OBD2Scanner
         // ------------------------------------------------------------------
         public static string UserNamesFile => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "OBD2Scanner", "modulenamen.txt");
 
+        /// <summary>Eigen namen voor één profielnaam (bv. 'BMW DS2'), als adres → naam.</summary>
+        public static Dictionary<int, string> LoadUserNames(string profile)
+        {
+            var d = new Dictionary<int, string>();
+            try
+            {
+                if (!File.Exists(UserNamesFile)) return d;
+                foreach (var line in File.ReadAllLines(UserNamesFile, Encoding.UTF8))
+                {
+                    var parts = line.Split('\t');
+                    if (line.StartsWith("#") || parts.Length < 3 || !parts[0].Equals(profile, StringComparison.OrdinalIgnoreCase)) continue;
+                    try { d[Convert.ToInt32(parts[1], 16)] = parts[2]; } catch { }
+                }
+            }
+            catch { }
+            return d;
+        }
+
         private static void ApplyUserNames(List<VehicleProfile> list, Action<string> warn)
         {
             try

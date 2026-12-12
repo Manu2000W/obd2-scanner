@@ -40,7 +40,7 @@ namespace OBD2Scanner
                 System.IO.File.AppendAllText(System.IO.Path.Combine(dir, "fouten.log"), $"{DateTime.Now:yyyy-MM-dd HH:mm:ss}\r\n{ex}\r\n\r\n");
             }
             catch { }
-            Msg.Show(Lang.T("Er is een onverwachte fout opgetreden:") + "\n\n" + ex?.Message, "OBD-2 Scanner",
+            Msg.Show(Lang.T("Er is een onverwachte fout opgetreden:") + "\n\n" + ex?.Message, "OBD Scanner",
                 MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }

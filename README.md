@@ -1,4 +1,6 @@
-﻿# OBD-2 Scanner (Windows)
+# OBD Scanner (Windows)
+
+Eén app voor **OBD-2** (alle merken, met een ELM327-compatibele adapter) én **oudere BMW's met DS2** (met een K+DCAN/KKL-kabel). Kies bovenaan bij **Aansluiting** *Automatisch* en klik op **Verbinden**: de app zoekt zelf de adapter of kabel.
 
 `OBD2Scanner.exe` is één los bestand (~420 KB). Kopieer het naar elke Windows 10/11-pc en start het; installeren is niet nodig.
 Het programma gebruikt .NET Framework 4.8, dat standaard in Windows zit.
@@ -12,7 +14,7 @@ Het programma gebruikt .NET Framework 4.8, dat standaard in Windows zit.
 ![Alle modules – BMW/Mini](screenshots/6b-alle-modules-bmw.png)
 ![Oudere auto's – Lexus/Toyota](screenshots/7-lexus-toyota.png)
 ![Oudere auto's – BMW](screenshots/8-bmw.png)
-![Oudere auto's – BMW DS2](screenshots/11-bmw-ds2.png)
+![Alle modules – BMW DS2](screenshots/11-bmw-ds2.png)
 
 ## Welke adapter heb ik nodig?
 De app werkt met **ELM327-compatibele adapters** die in Windows als **COM-poort** verschijnen: via **USB** of via **klassiek Bluetooth** (na koppelen in Windows). Voor basis-OBD2 volstaat bijna elke adapter; voor **Alle modules** en **BMW/Mini** heb je een goede adapter nodig die eigen CAN-headers, flow control, lange berichten en `ATCEA` (extended addressing) aankan.
@@ -44,19 +46,20 @@ Prijzen zijn indicatief en verschillen per winkel.
 | Oudere auto's met K-line (bijv. Toyota/Lexus rond 2001) – motor | Elke goede adapter (protocol ISO 9141-2 / KWP) |
 | Oudere Toyota/Lexus – ABS/airbag | Geen adapter: knippercodes, zie tabblad *Oudere auto's* |
 | BMW met ronde 20-polige stekker – motor | Adapter + 20→16-verloopstuk |
-| BMW met DS2 (bijv. E36/E38/E39) – **alle modules** (ABS, airbag, IKE, automaat …) | **K+DCAN- of KKL-kabel** (USB, FTDI-chip, schakelaar op K-line) + bij ronde stekker het verloopstuk; tabblad *Oudere auto's → BMW DS2* |
+| BMW met DS2 (bijv. E36/E38/E39) – **alle modules** (ABS, airbag, IKE, automaat …) | **K+DCAN- of KKL-kabel** (USB, FTDI-chip, schakelaar op K-line) + bij ronde stekker het verloopstuk; Aansluiting *BMW DS2-kabel* of *Automatisch*, daarna tabblad *Alle modules* |
 
 > De app is uitgebreid getest met de ingebouwde simulator, maar nog niet met al deze adapters. Ervaringen (wat wel/niet werkt met jouw adapter en auto) zijn welkom via [Issues](../../issues) – sla bij problemen het **Log**-tabblad op en voeg het toe.
 
 **Bluetooth-tip:** koppel de adapter eerst in Windows (Instellingen → Bluetooth). Windows maakt dan twee COM-poorten aan; kies in de app *Automatisch zoeken* of probeer de "uitgaande" poort.
 ## Functies
+- **Verbinden**: bovenaan kies je bij **Aansluiting** *Automatisch*, *OBD-2-adapter* of *BMW DS2-kabel*. Op *Automatisch* zoekt de app eerst een OBD-2-adapter en anders een BMW DS2-kabel met een antwoordende auto (ook de DTR/RTS-instelling van de kabel). Bij DS2 werken de modulefuncties; live data en readiness zijn alleen voor OBD-2
 - **Overzicht**: VIN met decodering (merk, modeljaar, herkomst en bij de VW-groep het model; handmatig een VIN invoeren of online opzoeken kan ook), regelmodule, kalibratie-ID, OBD-norm, protocol, accuspanning, status van het storingslampje (MIL) en readiness-monitors
 - **Mijn auto's**: lokale database van gescande auto's (`%APPDATA%\OBD2Scanner\garage.json`). Herkenning via VIN of, zonder VIN, via protocol + kalibratie-ID + ondersteunde PID's. Zelf naam, kenteken, merk, model, bouwjaar, motor, notities en profiel invullen. Onthoudt protocol (sneller verbinden) en gevonden modules, en houdt per scan de geschiedenis bij (datum, km-stand, foutcodes). Exporteren/importeren naar een andere pc
 - **Foutcodes**: opgeslagen, wachtende en permanente codes met Nederlandse omschrijving, foutcodes wissen (met bevestiging), freeze frame en rapport als .txt
-- **Alle modules**: zoekt alle regelmodules op de CAN-bus (ABS, airbag, automaat, instrumentenpaneel, …) en leest en wist hun foutcodes via UDS, KWP2000 of OBD. Alleen voor auto's met CAN-diagnose (meestal vanaf ±2008). Met **voertuigprofielen** (Generiek, Toyota/Lexus, BMW/Mini via gateway 6F1 met extended addressing, VW-groep); het profiel wordt automatisch gekozen op basis van het VIN. Knop **Module-info** leest onderdeel-/softwarenummers
+- **Alle modules**: zoekt alle regelmodules op de CAN-bus (ABS, airbag, automaat, instrumentenpaneel, …) en leest en wist hun foutcodes via UDS, KWP2000 of OBD. Bij auto's met CAN-diagnose (meestal vanaf ±2008), en bij oudere BMW's via **DS2** (identificatie met onderdeelnummer, foutgeheugen lezen en wissen; foutgeheugen als ruwe data omdat de opbouw per regeleenheid verschilt). Met **voertuigprofielen** (Generiek, Toyota/Lexus, BMW/Mini via gateway 6F1 met extended addressing, VW-groep); het profiel wordt automatisch gekozen op basis van het VIN. Knop **Module-info** leest onderdeel-/softwarenummers, knop **Naam geven** geeft een onbekende module een eigen naam
+- **Sondes & tests**: testresultaten van de boorddiagnose (lambdasondes, katalysator, EVAP, misfires) met de grenzen van de fabrikant
 - **Oudere auto's** → **Lexus/Toyota**: ABS, VSC en airbag van oudere Toyota/Lexus (±1998–2005) uitlezen met knippercodes (TC–CG), opzoektabel, wissen van ABS-codes en het resetten van het onderhoudslampje. Eigen codes: `toyota_knippercodes.csv` (`ABS;32;omschrijving`)
-- **Oudere auto's** → **BMW (ronde 20-polige stekker)**: motor uitlezen via OBD-2 met een 20→16-verloopstuk, pinbezetting, service-indicator resetten. DS2-modules (ABS, airbag, …) via het tabblad **BMW DS2 (K+DCAN-kabel)**
-- **Oudere auto's** → **BMW DS2 (K+DCAN-kabel)**: alle DS2-regeleenheden zoeken, identificatie lezen en het foutgeheugen lezen en wissen via een K+DCAN/KKL-kabel (9600 8E1). Foutcodes als ruwe data (opbouw verschilt per regeleenheid)
+- **Oudere auto's** → **BMW (ronde 20-polige stekker)**: motor uitlezen via OBD-2 met een 20→16-verloopstuk, pinbezetting, service-indicator resetten. DS2-modules (ABS, airbag, …): verbind met een K+DCAN-kabel, de modules staan in **Alle modules**
 - **Live data**: alle ondersteunde mode-01-parameters met min/max, tot 4 grafieken (ook in een apart, vrij te vergroten venster: knop **Grafiek in apart venster** of dubbelklik op de grafiek) en opname naar CSV (Excel)
 - **Geavanceerd**: terminal voor ruwe ELM327/OBD-commando's (wijzigende commando's vragen eerst om bevestiging), regelmodules zoeken en fabrikantspecifieke DID's lezen (UDS 0x22)
 - **Log**: al het verkeer met de adapter, handig bij problemen met klonen

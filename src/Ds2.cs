@@ -39,6 +39,8 @@ namespace OBD2Scanner
         public byte Address { get; set; }
         public string Name => Ds2.ModuleName(Address);
         public string Ident { get; set; } = "";
+        /// <summary>BMW-onderdeelnummer uit de identificatie, of null.</summary>
+        public string Part { get; set; }
         public string Faults { get; set; } = "";
         public bool? HasFaults { get; set; }
         public string Label => $"{Address:X2}  {Name}";
@@ -121,7 +123,17 @@ namespace OBD2Scanner
             return $"{digits[0]} {digits.Substring(1, 3)} {digits.Substring(4, 3)}";
         }
 
-        public static string ModuleName(byte a) => Modules.TryGetValue(a, out var n) ? n : "Onbekende module";
+        /// <summary>Profielnaam waaronder eigen DS2-modulenamen in modulenamen.txt staan.</summary>
+        public const string UserNamesProfile = "BMW DS2";
+
+        /// <summary>Door de gebruiker gegeven namen (gaan voor de ingebouwde namen).</summary>
+        public static Dictionary<int, string> UserNames { get; set; } = new Dictionary<int, string>();
+
+        public static string ModuleName(byte a)
+            => UserNames.TryGetValue(a, out var u) ? u : Modules.TryGetValue(a, out var n) ? n : "Onbekende module";
+
+        /// <summary>Adressen waarmee een aangesloten DS2-auto herkend wordt (motor, dashboard, GM, EWS, ABS).</summary>
+        public static readonly byte[] DetectAddresses = { 0x12, 0x80, 0x00, 0x44, 0x56 };
 
         public const byte CmdIdent = 0x00;
         public const byte CmdReadFaults = 0x04;
@@ -132,7 +144,35 @@ namespace OBD2Scanner
     public sealed class Ds2SerialPort : IDs2Port
     {
         private readonly SerialPort port;
-        public string Description => $"{port.PortName} @ 9600 8E1 (DS2)";
+        public string Description => $"{port.PortName} @ 9600 8E1 (DS2)" + (port.DtrEnable || port.RtsEnable ? $", DTR={(port.DtrEnable ? 1 : 0)} RTS={(port.RtsEnable ? 1 : 0)}" : "");
+        public string PortName => port.PortName;
+
+        /// <summary>
+        /// Zoekt op deze poort een DS2-auto: probeert de DTR/RTS-combinaties en stuurt een identificatieverzoek naar
+        /// een paar standaardmodules. Geeft de geopende poort terug als er een geldig DS2-antwoord komt, anders null.
+        /// </summary>
+        public static Ds2SerialPort Detect(string portName, Action<string> status)
+        {
+            foreach (var (dtr, rts) in new[] { (false, false), (true, true), (true, false), (false, true) })
+            {
+                status?.Invoke($"BMW DS2-kabel zoeken op {portName} (DTR={(dtr ? 1 : 0)}, RTS={(rts ? 1 : 0)})...");
+                Ds2SerialPort p;
+                try { p = new Ds2SerialPort(portName, dtr, rts); }
+                catch { return null; }   // poort niet te openen: verder proberen heeft geen zin
+                System.Threading.Thread.Sleep(150);
+                foreach (byte a in Ds2.DetectAddresses)
+                {
+                    byte[] tel = Ds2.Telegram(a, Ds2.CmdIdent);
+                    byte[] raw;
+                    try { raw = p.Exchange(tel, 400); } catch { raw = null; }
+                    if (raw != null && raw.Length >= 4 && raw[0] == a && raw[1] == raw.Length
+                        && Ds2.Checksum(raw.Take(raw.Length - 1)) == raw[raw.Length - 1])
+                        return p;
+                }
+                p.Dispose();
+            }
+            return null;
+        }
 
         public Ds2SerialPort(string portName, bool dtr, bool rts)
         {
@@ -275,7 +315,7 @@ namespace OBD2Scanner
                 progress?.Report((i, list.Count, $"Adres {list[i]:X2} ({found.Count} gevonden)"));
                 var r = await SendAsync(list[i], new[] { Ds2.CmdIdent }, 350);
                 if (r.Error == null)
-                    found.Add(new Ds2Module { Address = list[i], Ident = FormatIdent(r) });
+                    found.Add(new Ds2Module { Address = list[i], Ident = FormatIdent(r), Part = r.Ok ? Ds2.PartNumber(r.Payload) : null });
             }
             progress?.Report((list.Count, list.Count, $"{found.Count} module(s) gevonden"));
             return found;

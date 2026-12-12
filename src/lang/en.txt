@@ -1,4 +1,4 @@
-# OBD-2 Scanner - English translation
+# OBD Scanner - English translation
 # Format: Dutch text<TAB>English text. {0}, {1} ... are placeholders. Lines starting with # are comments.
 # Dutch is the source language; every text that is not listed here stays Dutch.
 #
@@ -1118,7 +1118,6 @@ Airbag (MRS)	Airbag (MRS)
 Lichtmodule (LCM/LSZ)	Light module (LCM/LSZ)
 Demo-modus (gesimuleerde BMW E39, DS2)	Demo mode (simulated BMW E39, DS2)
 
-Daarvoor heb je een USB-kabel met FTDI-chip nodig (vaak 'K+DCAN-kabel' genoemd): zie het tabblad 'BMW DS2 (K+DCAN-kabel)'.	For those you need a USB cable with an FTDI chip (often called a 'K+DCAN cable'): see the 'BMW DS2 (K+DCAN cable)' tab.
 
 # Sondes & tests, statusparameters
 Sondes & tests	Sensors & tests
@@ -1202,3 +1201,39 @@ VIN niet via OBD mode 09, wel rechtstreeks uit de motorcomputer gelezen: {0}	VIN
 Multifunctiestuur (MFL)	Multifunction steering wheel (MFL)
 Info-display (MID)	Info display (MID)
 onderdeelnr.	part no.
+
+# Eén app: OBD-2 + DS2
+Aansluiting:	Connection:
+OBD-2-adapter (ELM327, vLinker, OBDLink)	OBD-2 adapter (ELM327, vLinker, OBDLink)
+BMW DS2-kabel (K+DCAN/KKL)	BMW DS2 cable (K+DCAN/KKL)
+Automatisch: de app zoekt zelf een OBD-2-adapter of een BMW DS2-kabel met een antwoordende auto.	Automatic: the app looks for an OBD-2 adapter or a BMW DS2 cable with a responding car by itself.
+Geen BMW DS2-kabel met een antwoordende auto gevonden.	No BMW DS2 cable with a responding car found.
+• BMW met ronde 20-polige stekker of tot ±2006: K+DCAN- of KKL-kabel, het schuifje van de kabel op K-line, contact AAN.	• BMW with round 20-pin connector or up to ±2006: K+DCAN or KKL cable, the cable's switch set to K-line, ignition ON.
+• Een K+DCAN-kabel in de D-CAN-stand (BMW vanaf ±2007) wordt niet ondersteund: gebruik daarvoor een OBD-2-adapter zoals vLinker of OBDLink.	• A K+DCAN cable in D-CAN mode (BMW from ±2007) is not supported: use an OBD-2 adapter such as vLinker or OBDLink for those.
+Geen OBD-2-adapter en ook geen BMW DS2-kabel met een antwoordende auto gevonden.	No OBD-2 adapter and no BMW DS2 cable with a responding car found.
+Geen ELM327-adapter gevonden.	No ELM327 adapter found.
+• OBD-2-adapter: aangesloten (USB) of gekoppeld (Bluetooth), en contact aan? Bij Bluetooth zijn er vaak twee poorten: probeer beide.	• OBD-2 adapter: plugged in (USB) or paired (Bluetooth), and ignition on? With Bluetooth there are often two ports: try both.
+Kies eerst een COM-poort. Geen poort in de lijst? Sluit de adapter of kabel aan (of koppel hem via Bluetooth) en klik op ↻.	Choose a COM port first. No port in the list? Plug in the adapter or cable (or pair it via Bluetooth) and click ↻.
+Geen OBD-2-adapter gevonden, wel een BMW DS2-kabel met een antwoordende auto op {0}	No OBD-2 adapter found, but a BMW DS2 cable with a responding car on {0}
+Verbonden via BMW DS2: {0}	Connected via BMW DS2: {0}
+BMW DS2 (K-line, 9600 baud)	BMW DS2 (K-line, 9600 baud)
+K+DCAN- of KKL-kabel	K+DCAN or KKL cable
+Demo-modus	Demo mode
+BMW DS2: het foutgeheugen staat per module in 'Alle modules'	BMW DS2: the fault memory of each module is in 'All modules'
+Geen modules gevonden. Contact aan? Staat het schuifje van de kabel op K-line?	No modules found. Ignition on? Is the cable's switch set to K-line?
+Niet verbonden via BMW DS2.	Not connected via BMW DS2.
+Nog niet gezocht. Klik op 'Modules zoeken + lezen'.	Not searched yet. Click 'Search + read modules'.
+BMW-onderdeelnummer: {0}	BMW part number: {0}
+Identificatie: {0}	Identification: {0}
+Foutgeheugen: {0}	Fault memory: {0}
+Demo-BMW (DS2-simulator)	Demo BMW (DS2 simulator)
+BMW (DS2, motor {0})	BMW (DS2, engine {0})
+BMW (DS2)	BMW (DS2)
+Adapter: K+DCAN/KKL-kabel	Adapter: K+DCAN/KKL cable
+Adapter: demo (DS2)	Adapter: demo (DS2)
+Protocol: BMW DS2 (9600 baud)	Protocol: BMW DS2 (9600 baud)
+BMW DS2 – gewist	BMW DS2 – cleared
+BMW DS2-kabel zoeken op {0} (DTR={1}, RTS={2})...	Looking for a BMW DS2 cable on {0} (DTR={1}, RTS={2})...
+Zoekt alle regelmodules (motor, automaat, ABS, airbag, instrumentenpaneel, …) en leest hun foutcodes: via UDS, KWP2000 of OBD bij auto's met CAN-diagnose (meestal vanaf ±2008), en via DS2 bij oudere BMW's met een K+DCAN-kabel. Zoeken duurt ±1–2 minuten. Modulenamen zijn een indicatie. Toyota/Lexus van vóór ±2005: knippercodes in het tabblad 'Oudere auto's'.	Finds all control modules (engine, gearbox, ABS, airbag, instrument cluster, …) and reads their fault codes: via UDS, KWP2000 or OBD on cars with CAN diagnostics (usually from ±2008), and via DS2 on older BMWs with a K+DCAN cable. Searching takes ±1–2 minutes. Module names are indicative. Toyota/Lexus before ±2005: blink codes in the 'Older cars' tab.
+Daarvoor heb je een USB-kabel met FTDI-chip nodig (vaak 'K+DCAN-kabel' genoemd, schuifje op K-line).	For those you need a USB cable with an FTDI chip (often called a 'K+DCAN cable', switch set to K-line).
+Kies bovenaan bij Aansluiting 'BMW DS2' of 'Automatisch' en klik op Verbinden: de modules verschijnen in 'Alle modules'.	Choose 'BMW DS2' or 'Automatic' under Connection at the top and click Connect: the modules appear in 'All modules'.

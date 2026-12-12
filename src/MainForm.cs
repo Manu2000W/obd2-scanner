@@ -37,7 +37,9 @@ namespace OBD2Scanner
         };
 
         // ---- Bediening ----
-        private ComboBox cbPort, cbBaud, cbProtocol, cbLanguage;
+        private ComboBox cbPort, cbBaud, cbProtocol, cbLanguage, cbKind;
+        private const int KindAuto = 0, KindObd = 1, KindDs2 = 2;
+        private int Kind => cbKind?.SelectedIndex ?? KindAuto;
         private string chosenLanguage = Lang.Current;
         private static readonly string AutoPort = Lang.T("Automatisch zoeken (alle poorten)");
         private Button btnConnect, btnRefreshPorts;
@@ -103,7 +105,7 @@ namespace OBD2Scanner
         public MainForm()
         {
             using (var g = CreateGraphics()) scale = g.DpiX / 96f;
-            Text = "OBD-2 Scanner";
+            Text = "OBD Scanner";
             Font = new Font("Segoe UI", 9F);
             Size = new Size(S(1240), S(800));
             MinimumSize = new Size(S(900), S(600));
@@ -166,7 +168,12 @@ namespace OBD2Scanner
         {
             // --- Bovenbalk: verbinding ---
             var top = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(S(6)), WrapContents = true, BackColor = Color.FromArgb(242, 245, 250) };
-            cbPort = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = S(360) };
+            cbKind = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = S(250) };
+            cbKind.Items.AddRange(new object[] { "Automatisch", "OBD-2-adapter (ELM327, vLinker, OBDLink)", "BMW DS2-kabel (K+DCAN/KKL)" });
+            cbKind.SelectedIndex = 0;
+            cbKind.SelectedIndexChanged += (s, e) => UpdateConnectionUi();
+            new ToolTip().SetToolTip(cbKind, Lang.T("Automatisch: de app zoekt zelf een OBD-2-adapter of een BMW DS2-kabel met een antwoordende auto."));
+            cbPort = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = S(300) };
             btnRefreshPorts = new Button { Text = "↻", Width = S(32), Height = S(25) };
             btnRefreshPorts.Click += (s, e) => RefreshPorts();
             new ToolTip().SetToolTip(btnRefreshPorts, Lang.T("Poortenlijst vernieuwen"));
@@ -180,7 +187,7 @@ namespace OBD2Scanner
             chkDemo = new CheckBox { Text = "Demo (zonder auto)", AutoSize = true, Margin = new Padding(S(12), S(7), 0, 0) };
             chkDemo.CheckedChanged += (s, e) => UpdateConnectionUi();
             btnConnect = new Button { Text = "Verbinden", Width = S(130), Height = S(28), Font = new Font(Font, FontStyle.Bold), BackColor = Color.FromArgb(0, 120, 215), ForeColor = Color.White, FlatStyle = FlatStyle.Flat, Margin = new Padding(S(12), S(2), 0, 0) };
-            btnConnect.Click += async (s, e) => { if (obd != null) await DisconnectAsync(); else await ConnectAsync(); };
+            btnConnect.Click += async (s, e) => { if (obd != null || ds2 != null) await DisconnectAsync(); else await ConnectAsync(); };
 
             cbLanguage = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = S(110), Margin = new Padding(S(3), S(4), 0, 0) };
             var langs = Lang.Available();
@@ -201,7 +208,10 @@ namespace OBD2Scanner
                     Application.Restart();
                 }
             };
-            top.Controls.AddRange(new Control[] { Lbl("Poort:"), cbPort, btnRefreshPorts, Lbl("Baudrate:"), cbBaud, Lbl("Protocol:"), cbProtocol, chkDemo, btnConnect, Lbl("Taal:"), cbLanguage });
+            // Rij 1: verbinding. Rij 2: instellingen die alleen voor een OBD-2-adapter gelden.
+            top.Controls.AddRange(new Control[] { Lbl("Aansluiting:"), cbKind, Lbl("Poort:"), cbPort, btnRefreshPorts, chkDemo, btnConnect, Lbl("Taal:"), cbLanguage,
+                                                  Lbl("Baudrate:"), cbBaud, Lbl("Protocol:"), cbProtocol });
+            top.SetFlowBreak(cbLanguage, true);
 
             // --- Statusbalk ---
             var status = new StatusStrip();
@@ -441,26 +451,36 @@ namespace OBD2Scanner
             var btnProfFolder = Btn("Profielenmap…", b => { OpenProfileFolder(); return Task.CompletedTask; }, needsConn: false);
             var btnProfReload = Btn("Herladen", b => { LoadProfiles(); return Task.CompletedTask; }, needsConn: false);
             lblProfile = new Label { AutoSize = true, MaximumSize = new Size(S(1100), 0), ForeColor = Color.DimGray, Margin = new Padding(S(8), S(4), 0, S(4)) };
-            var profBar = Bar(Lbl("Profiel:"), cbProfile, chkQuickScan, btnProfFolder, btnProfReload);
-            var profInfo = Bar(lblProfile);
+            profBar = Bar(Lbl("Profiel:"), cbProfile, btnProfFolder, btnProfReload);
+            profInfo = Bar(lblProfile);
+            bar.Controls.Add(chkQuickScan);
+            bar.Controls.SetChildIndex(chkQuickScan, 1);
             LoadProfiles();
+            foreach (var b in new Control[] { btnScan, btnRead, btnClear, btnInfo }) ds2Capable.Add(b);
 
             lvModules = MakeList(("Module", 250), ("Code", 110), ("Status", 170), ("Omschrijving", 620));
             lvModules.Font = new Font("Segoe UI", 10F);
             lvModules.ShowGroups = true;
+            lvDs2 = BuildDs2List();
 
             var note = new Label
             {
                 Dock = DockStyle.Bottom, Height = S(58), ForeColor = Color.DimGray,
-                Text = "Zoekt alle regelmodules (motor, automaat, ABS, airbag, instrumentenpaneel, …) en leest hun foutcodes via UDS, KWP2000 of OBD. " +
-                       "Werkt alleen bij auto's met CAN-diagnose (meestal vanaf ±2008). Zoeken duurt ±1 minuut. Modulenamen zijn een indicatie: " +
-                       "adressen verschillen per merk. Oudere auto's (Toyota/Lexus, BMW met ronde stekker): zie het tabblad 'Oudere auto's'."
+                Text = "Zoekt alle regelmodules (motor, automaat, ABS, airbag, instrumentenpaneel, …) en leest hun foutcodes: via UDS, KWP2000 of OBD " +
+                       "bij auto's met CAN-diagnose (meestal vanaf ±2008), en via DS2 bij oudere BMW's met een K+DCAN-kabel. Zoeken duurt ±1–2 minuten. " +
+                       "Modulenamen zijn een indicatie. Toyota/Lexus van vóór ±2005: knippercodes in het tabblad 'Oudere auto's'."
             };
-            Stack(page, lvModules, profBar, profInfo, bar);
+            var lists = new Panel { Dock = DockStyle.Fill };
+            lists.Controls.Add(lvModules);
+            lists.Controls.Add(lvDs2);
+            Stack(page, lists, profBar, profInfo, bar);
             page.Controls.Add(note);
             ShowModules();
+            ShowDs2Modules();
             return page;
         }
+
+        private FlowLayoutPanel profBar, profInfo;
 
         private void LoadProfiles()
         {
@@ -498,6 +518,7 @@ namespace OBD2Scanner
 
         private async Task ReadModuleInfoAsync()
         {
+            if (ds2 != null) { ShowDs2ModuleInfo(); return; }
             if (!(lvModules.SelectedItems.Count > 0 && lvModules.SelectedItems[0].Tag is EcuModule m))
             {
                 Msg.Show(this, "Klik eerst in de lijst op een regel van een module.", "Module-info", MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -525,6 +546,7 @@ namespace OBD2Scanner
         /// <summary>Geeft de geselecteerde module een eigen naam; bewaard per profiel in modulenamen.txt.</summary>
         private void RenameModule()
         {
+            if (lvDs2.Visible) { RenameDs2Module(); return; }
             if (!(lvModules.SelectedItems.Count > 0 && lvModules.SelectedItems[0].Tag is EcuModule m) || CurrentProfile == null)
             {
                 Msg.Show(this, "Klik eerst in de lijst op een regel van een module.", "Naam geven", MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -587,7 +609,7 @@ namespace OBD2Scanner
             }
         }
 
-        private Task ScanModulesAsync() => RunModuleJobAsync(async (scanner, ct) =>
+        private Task ScanModulesAsync() => ds2 != null ? ScanDs2Async() : RunModuleJobAsync(async (scanner, ct) =>
         {
             modules = await scanner.ScanAsync(chkQuickScan.Checked, ModProgress(), ct);
             ShowModules();
@@ -599,6 +621,7 @@ namespace OBD2Scanner
 
         private Task ReadModulesAsync()
         {
+            if (ds2 != null) return ReadDs2FaultsAsync();
             if (modules.Count == 0) return ScanModulesAsync();
             return RunModuleJobAsync(async (scanner, ct) =>
             {
@@ -627,6 +650,7 @@ namespace OBD2Scanner
 
         private async Task ClearModuleAsync()
         {
+            if (ds2 != null) { await ClearDs2Async(); return; }
             if (!(lvModules.SelectedItems.Count > 0 && lvModules.SelectedItems[0].Tag is EcuModule m))
             {
                 Msg.Show(this, "Klik eerst in de lijst op een regel van de module die je wilt wissen.", "Module wissen", MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -700,204 +724,230 @@ namespace OBD2Scanner
             var inner = new TabControl { Dock = DockStyle.Fill, Padding = new Point(S(12), S(4)) };
             inner.TabPages.Add(pageToyota = BuildToyotaPage());
             inner.TabPages.Add(pageBmw = BuildBmwPage());
-            inner.TabPages.Add(pageDs2 = BuildDs2Page());
             page.Controls.Add(inner);
             return page;
         }
 
-        // ---------------- BMW DS2 via K+DCAN-kabel ----------------
-        private TabPage pageDs2;
+        // ---------------- BMW DS2 (K+DCAN/KKL-kabel) ----------------
+        // Verbinden gaat via de bovenbalk (Aansluiting: BMW DS2 of Automatisch); de modules staan in 'Alle modules'.
         private Ds2Client ds2;
+        private bool ds2Demo;
         private List<Ds2Module> ds2Modules = new List<Ds2Module>();
-        private CancellationTokenSource ds2Cts;
-        private ComboBox cbDs2Port;
-        private CheckBox chkDs2Demo, chkDs2Dtr, chkDs2Rts, chkDs2Quick;
-        private Button btnDs2Connect, btnDs2Stop;
-        private readonly List<Control> ds2NeedConn = new List<Control>();
         private ListView lvDs2;
-        private ProgressBar pbDs2;
-        private Label lblDs2;
+        private readonly HashSet<Control> ds2Capable = new HashSet<Control>();
 
-        private TabPage BuildDs2Page()
+        private ListView BuildDs2List()
         {
-            var page = new TabPage("BMW DS2 (K+DCAN-kabel)") { Padding = new Padding(S(6)) };
-            cbDs2Port = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = S(300), Margin = new Padding(S(3), S(6), 0, 0) };
-            var btnPorts = new Button { Text = "↻", Width = S(32), Height = S(25), Margin = new Padding(S(3), S(5), 0, 0) };
-            btnPorts.Click += (s, e) => FillDs2Ports();
-            chkDs2Demo = new CheckBox { Text = "Demo (zonder auto)", AutoSize = true, Margin = new Padding(S(10), S(9), 0, 0) };
-            chkDs2Dtr = new CheckBox { Text = "DTR", AutoSize = true, Margin = new Padding(S(10), S(9), 0, 0) };
-            chkDs2Rts = new CheckBox { Text = "RTS", AutoSize = true, Margin = new Padding(S(4), S(9), 0, 0) };
-            new ToolTip().SetToolTip(chkDs2Dtr, Lang.T("Alleen aanzetten als jouw kabel anders niet reageert (sommige kabels gebruiken DTR/RTS)."));
-            btnDs2Connect = new Button { Text = "Verbinden", Width = S(120), Height = S(28), Font = new Font(Font, FontStyle.Bold), Margin = new Padding(S(10), S(3), 0, 0) };
-            btnDs2Connect.Click += (s, e) => { if (ds2 == null) ConnectDs2(); else DisconnectDs2(); };
-            var bar1 = Bar(Lbl("Kabel-poort:"), cbDs2Port, btnPorts, chkDs2Demo, chkDs2Dtr, chkDs2Rts, btnDs2Connect);
+            var lv = MakeList(("Adres", 55), ("Module", 260), ("Identificatie", 330), ("Foutgeheugen", 520));
+            lv.Font = new Font("Segoe UI", 10F);
+            lv.Visible = false;
+            return lv;
+        }
 
-            Button B(string text, Func<Task> a)
+        private const string Ds2NotFoundTips =
+            "• BMW met ronde 20-polige stekker of tot ±2006: K+DCAN- of KKL-kabel, het schuifje van de kabel op K-line, contact AAN.\n" +
+            "• Een K+DCAN-kabel in de D-CAN-stand (BMW vanaf ±2007) wordt niet ondersteund: gebruik daarvoor een OBD-2-adapter zoals vLinker of OBDLink.";
+
+        /// <summary>Zoekt op de gegeven poorten (FTDI eerst) een DS2-kabel met een antwoordende auto.</summary>
+        private Ds2SerialPort FindDs2(List<PortItem> ports)
+        {
+            foreach (var p in ports.OrderByDescending(p => (p.Friendly ?? "").IndexOf("USB Serial", StringComparison.OrdinalIgnoreCase) >= 0 || (p.Friendly ?? "").IndexOf("FTDI", StringComparison.OrdinalIgnoreCase) >= 0))
             {
-                var b = Btn(text, x => RunDs2Async(a), needsConn: false);
-                ds2NeedConn.Add(b);
-                return b;
+                var d = Ds2SerialPort.Detect(p.Port, SetStatus);
+                if (d != null) return d;
             }
-            chkDs2Quick = new CheckBox { Text = "Snel: alleen bekende adressen", AutoSize = true, Checked = true, Margin = new Padding(S(8), S(9), 0, 0) };
-            var btnScan = B("Modules zoeken + foutgeheugen lezen", ScanDs2Async);
-            btnScan.Font = new Font(Font, FontStyle.Bold);
-            var btnRead = B("Foutgeheugen opnieuw lezen", ReadDs2FaultsAsync);
-            var btnClear = B("Foutgeheugen wissen…", ClearDs2Async);
-            btnClear.ForeColor = Color.Firebrick;
-            btnDs2Stop = Btn("Stop", b => { ds2Cts?.Cancel(); return Task.CompletedTask; }, needsConn: false);
-            btnDs2Stop.Enabled = false;
-            pbDs2 = new ProgressBar { Width = S(160), Height = S(20), Margin = new Padding(S(10), S(8), 0, 0) };
-            lblDs2 = new Label { AutoSize = true, ForeColor = Color.DimGray, Margin = new Padding(S(6), S(10), 0, 0) };
-            var bar2 = Bar(btnScan, chkDs2Quick, btnRead, btnClear, btnDs2Stop, pbDs2, lblDs2);
+            return null;
+        }
 
-            lvDs2 = MakeList(("Adres", 55), ("Module", 260), ("Identificatie", 330), ("Foutgeheugen", 520));
-            lvDs2.Font = new Font("Segoe UI", 10F);
-            var note = new Label
+        /// <summary>Maakt een geopende DS2-kabel (of de DS2-simulator) de actieve verbinding en zoekt de modules.</summary>
+        private async Task ConnectDs2Async(IDs2Port port)
+        {
+            ds2 = new Ds2Client(port);
+            ds2Demo = port is Ds2Simulator;
+            ds2.Traffic += OnTraffic;
+            ds2Modules = new List<Ds2Module>();
+            Ds2.UserNames = VehicleProfile.LoadUserNames(Ds2.UserNamesProfile);
+            string found = (port as Ds2SerialPort)?.PortName;
+            if (found != null)
             {
-                Dock = DockStyle.Bottom, Height = S(78), ForeColor = Color.DimGray,
-                Text = "Voor BMW's met DS2 (ronde 20-polige stekker, bv. E36/E38/E39 tot ±2000; ook diverse modellen tot ±2006). " +
-                       "Nodig: een K+DCAN- of KKL-kabel (USB, FTDI-chip; bij K+DCAN de schakelaar op K-line) en bij een ronde stekker het 20→16-verloopstuk. " +
-                       "Dit gebruikt een eigen COM-poort: verbind bovenin dus niet met dezelfde poort. " +
-                       "Foutcodes worden als ruwe data getoond: de opbouw en teksten verschillen per regeleenheid. Modulenamen zijn een indicatie. Er wordt niets gecodeerd of ingesteld."
-            };
-            Stack(page, lvDs2, bar1, bar2);
-            page.Controls.Add(note);
-            FillDs2Ports();
-            UpdateDs2Ui();
+                int fi = cbPort.Items.Cast<object>().ToList().FindIndex(o => (o as PortItem)?.Port == found);
+                if (fi >= 0) cbPort.SelectedIndex = fi;
+            }
+            UpdateConnectionUi();
+            SaveSettings();
+            Log("Verbonden via BMW DS2: " + ds2.Description);
+            ShowDs2Overview();
             ShowDs2Modules();
-            return page;
+            tabs.SelectedTab = pageModules;
+            await RunAsync("Modules zoeken", ScanModulesAsync);
         }
 
-        private void FillDs2Ports()
+        private void ShowDs2Overview()
         {
-            string prev = (cbDs2Port.SelectedItem as PortItem)?.Port;
-            cbDs2Port.Items.Clear();
-            foreach (var p in PortInfo.GetPorts()) cbDs2Port.Items.Add(p);
-            if (cbDs2Port.Items.Count == 0) { cbDs2Port.Items.Add(Lang.T("(geen COM-poorten gevonden)")); cbDs2Port.SelectedIndex = 0; return; }
-            int i = cbDs2Port.Items.Cast<object>().ToList().FindIndex(o => (o as PortItem)?.Port == prev);
-            // Bij voorkeur een FTDI-poort (K+DCAN/KKL-kabels).
-            if (i < 0) i = cbDs2Port.Items.Cast<object>().ToList().FindIndex(o => (o as PortItem)?.Friendly?.IndexOf("FTDI", StringComparison.OrdinalIgnoreCase) >= 0 || (o as PortItem)?.Friendly?.IndexOf("USB Serial Port", StringComparison.OrdinalIgnoreCase) >= 0);
-            cbDs2Port.SelectedIndex = Math.Max(0, i);
+            foreach (var l in info.Values) l.Text = "–";
+            info["Protocol"].Text = "BMW DS2 (K-line, 9600 baud)";
+            info["Adapter"].Text = ds2Demo ? "Demo-modus" : "K+DCAN- of KKL-kabel";
+            info["Verbinding"].Text = ds2.Description;
+            info["Voertuig"].Text = currentVehicle?.DisplayName ?? "–";
+            lblMil.Text = "BMW DS2: het foutgeheugen staat per module in 'Alle modules'";
+            lblMil.BackColor = Color.FromArgb(225, 235, 248);
+            lblMil.ForeColor = Color.FromArgb(0, 70, 140);
+            lvReady.Items.Clear();
         }
 
-        private void ConnectDs2()
-        {
-            try
-            {
-                IDs2Port port;
-                if (chkDs2Demo.Checked) port = new Ds2Simulator();
-                else
-                {
-                    if (!(cbDs2Port.SelectedItem is PortItem pi)) throw new InvalidOperationException("Kies eerst de COM-poort van de kabel.");
-                    if (obd != null && elm != null && elm.LinkDescription.StartsWith(pi.Port + " "))
-                        throw new InvalidOperationException("Deze poort is al in gebruik door de verbinding bovenin. Verbreek die eerst.");
-                    port = new Ds2SerialPort(pi.Port, chkDs2Dtr.Checked, chkDs2Rts.Checked);
-                }
-                ds2 = new Ds2Client(port);
-                ds2.Traffic += OnTraffic;
-                Log("DS2 verbonden: " + ds2.Description);
-                lblDs2.Text = Lang.T("Verbonden. Contact AAN en klik op 'Modules zoeken'.");
-            }
-            catch (Exception ex)
-            {
-                ds2 = null;
-                Msg.Show(this, ex.Message, "DS2", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            }
-            UpdateDs2Ui();
-        }
-
-        private void DisconnectDs2()
-        {
-            ds2Cts?.Cancel();
-            ds2?.Dispose();
-            ds2 = null;
-            Log("DS2 verbinding verbroken.");
-            UpdateDs2Ui();
-        }
-
-        private void UpdateDs2Ui()
-        {
-            bool c = ds2 != null;
-            btnDs2Connect.Text = c ? "Verbreken" : "Verbinden";
-            btnDs2Connect.BackColor = c ? Color.FromArgb(200, 60, 50) : Color.FromArgb(0, 120, 215);
-            btnDs2Connect.ForeColor = Color.White;
-            btnDs2Connect.FlatStyle = FlatStyle.Flat;
-            cbDs2Port.Enabled = chkDs2Demo.Enabled = chkDs2Dtr.Enabled = chkDs2Rts.Enabled = !c;
-            foreach (var b in ds2NeedConn) b.Enabled = c && ds2Cts == null;
-            btnDs2Stop.Enabled = ds2Cts != null;
-        }
-
-        private async Task RunDs2Async(Func<Task> job)
+        private async Task RunDs2JobAsync(Func<CancellationToken, Task> job)
         {
             if (ds2 == null) return;
-            ds2Cts = new CancellationTokenSource();
-            UpdateDs2Ui();
-            UseWaitCursor = true;
-            try { await job(); }
-            catch (OperationCanceledException) { lblDs2.Text = Lang.T("Gestopt."); }
-            catch (Exception ex)
-            {
-                Log("DS2: " + ex.Message);
-                Msg.Show(this, ex.Message, "DS2", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            }
+            modCts = new CancellationTokenSource();
+            btnModStop.Enabled = true;
+            try { await job(modCts.Token); }
+            catch (OperationCanceledException) { lblModProgress.Text = Lang.T("Gestopt."); }
             finally
             {
-                ds2Cts = null;
-                UseWaitCursor = false;
-                UpdateDs2Ui();
+                modCts = null;
+                btnModStop.Enabled = false;
                 ShowDs2Modules();
             }
         }
 
-        private async Task ScanDs2Async()
+        private Task ScanDs2Async() => RunDs2JobAsync(async ct =>
         {
-            var addrs = chkDs2Quick.Checked ? Ds2.Modules.Keys.ToList() : Enumerable.Range(0, 256).Select(i => (byte)i).ToList();
-            var prog = new Progress<(int Done, int Total, string Text)>(p =>
-            {
-                pbDs2.Maximum = Math.Max(1, p.Total); pbDs2.Value = Math.Min(pbDs2.Maximum, p.Done); lblDs2.Text = Lang.T(p.Text);
-            });
-            ds2Modules = await ds2.ScanAsync(addrs, prog, ds2Cts.Token);
+            var addrs = chkQuickScan.Checked
+                ? Ds2.Modules.Keys.Concat(Ds2.UserNames.Keys.Where(k => k <= 0xFF).Select(k => (byte)k)).Distinct().OrderBy(a => a).ToList()
+                : Enumerable.Range(0, 256).Select(i => (byte)i).ToList();
+            ds2Modules = await ds2.ScanAsync(addrs, ModProgress(), ct);
             ShowDs2Modules();
             Log($"DS2 modules gevonden: {ds2Modules.Count}" + (ds2Modules.Count > 0 ? " → " + string.Join(", ", ds2Modules.Select(m => m.Address.ToString("X2"))) : ""));
             if (ds2Modules.Count == 0)
             {
-                lblDs2.Text = Lang.T("Geen modules gevonden. Contact aan? Kabel op K-line? Probeer eventueel DTR/RTS.");
+                lblModProgress.Text = Lang.T("Geen modules gevonden. Contact aan? Staat het schuifje van de kabel op K-line?");
                 return;
             }
-            await ReadDs2FaultsAsync();
+            await ReadDs2FaultsCoreAsync(ct);
+            await IdentifyDs2VehicleAsync();
+        });
+
+        private Task ReadDs2FaultsAsync()
+        {
+            if (ds2Modules.Count == 0) return ScanDs2Async();
+            return RunDs2JobAsync(async ct =>
+            {
+                await ReadDs2FaultsCoreAsync(ct);
+                await RecordDs2HistoryAsync();
+            });
         }
 
-        private async Task ReadDs2FaultsAsync()
+        private async Task ReadDs2FaultsCoreAsync(CancellationToken ct)
         {
             for (int i = 0; i < ds2Modules.Count; i++)
             {
-                ds2Cts.Token.ThrowIfCancellationRequested();
-                lblDs2.Text = Lang.T("Foutgeheugen lezen: ") + ds2Modules[i].Label;
+                ct.ThrowIfCancellationRequested();
+                pbModules.Maximum = ds2Modules.Count;
+                pbModules.Value = i;
+                lblModProgress.Text = Lang.T("Foutgeheugen lezen: ") + Lang.T(ds2Modules[i].Label);
                 await ds2.ReadFaultsAsync(ds2Modules[i]);
                 ShowDs2Modules();
             }
+            pbModules.Value = pbModules.Maximum;
             int n = ds2Modules.Count(m => m.HasFaults == true);
-            lblDs2.Text = Lang.T($"{ds2Modules.Count} module(s), {n} met fouten");
+            lblModProgress.Text = Lang.T($"{ds2Modules.Count} module(s), {n} met fouten");
             foreach (var m in ds2Modules) Log($"DS2 {m.Label}: {m.Faults}");
         }
 
-        private async Task ClearDs2Async()
+        /// <summary>Herkent de BMW in 'Mijn auto's' aan het onderdeelnummer van de motor (of EWS), of slaat hem nieuw op.</summary>
+        private async Task IdentifyDs2VehicleAsync()
+        {
+            string Part(byte a) => ds2Modules.FirstOrDefault(x => x.Address == a)?.Part;
+            string key = Part(0x12) ?? Part(0x44) ?? ds2Modules.Select(m => m.Part).FirstOrDefault(p => p != null);
+            if (key == null) return;
+            lastFingerprint = "DS2|" + key.Replace(" ", "");
+            var v = garage.FindByFingerprint(lastFingerprint);
+            bool isNew = v == null;
+            if (isNew)
+            {
+                string dme = Part(0x12);
+                v = new GarageVehicle
+                {
+                    Name = ds2Demo ? "Demo-BMW (DS2-simulator)" : "BMW" + (dme != null ? $" (DS2, motor {dme})" : " (DS2)"),
+                    Make = "BMW", Fingerprint = lastFingerprint
+                };
+                garage.Vehicles.Add(v);
+            }
+            v.Protocol = "DS2";
+            v.ProtocolName = "BMW DS2 (K-line)";
+            v.LastSeen = DateTime.Now;
+            currentVehicle = v;
+            SaveGarage();
+            Log(isNew ? $"Nieuwe auto opgeslagen in 'Mijn auto's': {v.DisplayName}" : $"Bekende auto herkend: {v.DisplayName}");
+            info["Voertuig"].Text = v.DisplayName;
+            FillGarageList(v);
+            await RecordDs2HistoryAsync();
+        }
+
+        private Task RecordDs2HistoryAsync()
+            => RecordHistoryAsync("BMW DS2", ds2Modules.Where(m => m.HasFaults == true).Select(m => $"{m.Address:X2}: {m.Faults}"));
+
+        private Task ClearDs2Async()
         {
             if (!(lvDs2.SelectedItems.Count > 0 && lvDs2.SelectedItems[0].Tag is Ds2Module m))
             {
                 Msg.Show(this, "Klik eerst in de lijst op de module die je wilt wissen.", "Foutgeheugen wissen", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return;
+                return Task.CompletedTask;
             }
             bool airbag = m.Address == 0xA4;
             if (Msg.Show(this, $"Foutgeheugen wissen van {m.Label}?\n\n" +
                     (airbag ? "LET OP – airbagsysteem: wis alleen als de oorzaak is verholpen. Gaat het airbaglampje daarna niet uit, dan werkt de airbag mogelijk niet. Laat het dan nakijken.\n\n" : "") +
                     "Contact AAN, motor UIT. Is de oorzaak niet opgelost, dan komt de fout terug.",
-                    "Foutgeheugen wissen", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
-            var (ok, msg) = await ds2.ClearFaultsAsync(m);
-            Log($"DS2 wissen {m.Label}: {msg}");
-            await ds2.ReadFaultsAsync(m);
-            Msg.Show(this, ok ? $"{m.Label}: foutgeheugen gewist." : $"{m.Label}: {msg}", "Foutgeheugen wissen",
-                MessageBoxButtons.OK, ok ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+                    "Foutgeheugen wissen", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return Task.CompletedTask;
+            return RunDs2JobAsync(async ct =>
+            {
+                var (ok, msg) = await ds2.ClearFaultsAsync(m);
+                Log($"DS2 wissen {m.Label}: {msg}");
+                await ds2.ReadFaultsAsync(m);
+                ShowDs2Modules();
+                await RecordHistoryAsync("BMW DS2 – gewist", new[] { $"{m.Address:X2}: {m.Faults}" });
+                Msg.Show(this, ok ? $"{m.Label}: foutgeheugen gewist." : $"{m.Label}: {msg}", "Foutgeheugen wissen",
+                    MessageBoxButtons.OK, ok ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+            });
+        }
+
+        private void ShowDs2ModuleInfo()
+        {
+            if (!(lvDs2.SelectedItems.Count > 0 && lvDs2.SelectedItems[0].Tag is Ds2Module m))
+            {
+                Msg.Show(this, "Klik eerst in de lijst op een regel van een module.", "Module-info", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            string text = $"Identificatie: {m.Ident}\nFoutgeheugen: {Lang.T(m.Faults)}";
+            if (m.Part == null)
+            {
+                Msg.Show(this, $"{m.Label}  [DS2]\n\n{text}", "Module-info", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            var answer = Msg.Show(this, $"{m.Label}  [DS2]\n\nBMW-onderdeelnummer: {m.Part}\n{text}\n\nOnderdeelnummer online opzoeken? Zo kun je zien welke module dit is.",
+                "Module-info", MessageBoxButtons.YesNo, MessageBoxIcon.Information, MessageBoxDefaultButton.Button2);
+            if (answer == DialogResult.Yes)
+                try { Process.Start("https://www.google.com/search?q=" + Uri.EscapeDataString("BMW " + m.Part.Replace(" ", ""))); } catch { }
+        }
+
+        private void RenameDs2Module()
+        {
+            if (!(lvDs2.SelectedItems.Count > 0 && lvDs2.SelectedItems[0].Tag is Ds2Module m))
+            {
+                Msg.Show(this, "Klik eerst in de lijst op een regel van een module.", "Naam geven", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            string current = Ds2.UserNames.TryGetValue(m.Address, out var u) ? u : Ds2.Modules.TryGetValue(m.Address, out var n) ? n : "";
+            string name = Prompt("Naam geven",
+                $"Naam voor module {m.Address:X2} in profiel '{Ds2.UserNamesProfile}'.\n" +
+                "Tip: met 'Module-info…' zie je het onderdeelnummer, dat je online kunt opzoeken.\nLeeg laten = eigen naam verwijderen.",
+                current, vin: false);
+            if (name == null) return;
+            try { VehicleProfile.SaveUserName(Ds2.UserNamesProfile, m.Address, name); }
+            catch (Exception ex) { Msg.Show(this, "Opslaan mislukt: " + ex.Message, "Naam geven", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+            Ds2.UserNames = VehicleProfile.LoadUserNames(Ds2.UserNamesProfile);
+            ShowDs2Modules();
+            Log($"Module {m.Address:X2} heet nu: {m.Name}");
         }
 
         private void ShowDs2Modules()
@@ -908,7 +958,7 @@ namespace OBD2Scanner
             {
                 var it = new ListViewItem(m.Address.ToString("X2")) { Tag = m };
                 it.SubItems.Add(Lang.T(m.Name));
-                it.SubItems.Add(m.Ident);
+                it.SubItems.Add(Lang.T(m.Ident));
                 it.SubItems.Add(Lang.T(m.Faults));
                 it.ForeColor = m.HasFaults == true ? Color.Firebrick : m.HasFaults == false ? Color.DarkGreen : Color.Black;
                 lvDs2.Items.Add(it);
@@ -917,10 +967,20 @@ namespace OBD2Scanner
             {
                 var it = new ListViewItem("—") { ForeColor = Color.DimGray };
                 it.SubItems.Add(""); it.SubItems.Add("");
-                it.SubItems.Add(Lang.T(ds2 == null ? "Verbind eerst met de kabel (of vink Demo aan)." : "Nog niet gezocht. Klik op 'Modules zoeken + foutgeheugen lezen'."));
+                it.SubItems.Add(Lang.T(ds2 == null ? "Niet verbonden via BMW DS2." : "Nog niet gezocht. Klik op 'Modules zoeken + lezen'."));
                 lvDs2.Items.Add(it);
             }
             lvDs2.EndUpdate();
+        }
+
+        /// <summary>Toont in 'Alle modules' de DS2-lijst of de gewone modulelijst.</summary>
+        private void UpdateModulesMode()
+        {
+            if (lvDs2 == null) return;
+            bool showDs2 = ds2 != null || (obd == null && ds2Modules.Count > 0 && modules.Count == 0);
+            lvDs2.Visible = showDs2;
+            lvModules.Visible = !showDs2;
+            profBar.Visible = profInfo.Visible = !showDs2;
         }
 
         // ---------------- BMW met ronde 20-polige stekker ----------------
@@ -952,7 +1012,8 @@ namespace OBD2Scanner
                 "",
                 "WAT NIET KAN MET EEN ELM327 / OBDLINK",
                 "ABS/ASC/DSC, airbag, instrumentenpaneel (IKE), automaat (EGS), klimaat, lichtmodule, ...: die praten alleen DS2.",
-                "Daarvoor heb je een USB-kabel met FTDI-chip nodig (vaak 'K+DCAN-kabel' genoemd): zie het tabblad 'BMW DS2 (K+DCAN-kabel)'.",
+                "Daarvoor heb je een USB-kabel met FTDI-chip nodig (vaak 'K+DCAN-kabel' genoemd, schuifje op K-line).",
+                "Kies bovenaan bij Aansluiting 'BMW DS2' of 'Automatisch' en klik op Verbinden: de modules verschijnen in 'Alle modules'.",
                 "",
                 "SERVICE-INDICATOR RESETTEN (E39)",
                 "1. Sleutel op stand 0 (contact uit).",
@@ -1455,35 +1516,64 @@ namespace OBD2Scanner
             Elm327 e = null;
             try
             {
+                bool autoPort = Equals(cbPort.SelectedItem, AutoPort);
+                List<PortItem> ports = chkDemo.Checked ? new List<PortItem>()
+                    : autoPort ? cbPort.Items.OfType<PortItem>().OrderBy(p => p.IsBluetooth).ToList()   // USB eerst, Bluetooth als laatste
+                    : cbPort.SelectedItem is PortItem sel ? new List<PortItem> { sel }
+                    : throw new InvalidOperationException("Kies eerst een COM-poort. Geen poort in de lijst? Sluit de adapter of kabel aan (of koppel hem via Bluetooth) en klik op ↻.");
+
+                // --- BMW DS2 (K+DCAN/KKL-kabel) ---
+                if (Kind == KindDs2)
+                {
+                    IDs2Port dp = chkDemo.Checked ? new Ds2Simulator()
+                        : (IDs2Port)await Task.Run(() => FindDs2(ports.Where(p => !p.IsBluetooth).ToList()));
+                    if (dp == null)
+                        throw new IOException("Geen BMW DS2-kabel met een antwoordende auto gevonden.\n\n" + Ds2NotFoundTips);
+                    await ConnectDs2Async(dp);
+                    return;
+                }
+
+                // --- OBD-2 (ELM327-compatibele adapter) ---
                 IObdLink link;
                 if (chkDemo.Checked) link = new SimulatorLink();
                 else
                 {
                     int baud = cbBaud.SelectedIndex <= 0 ? 0 : int.Parse(cbBaud.Text);
-                    if (Equals(cbPort.SelectedItem, AutoPort))
+                    var errors = new List<string>();
+                    link = await Task.Run(() =>
                     {
-                        // Alle poorten proberen: USB eerst, Bluetooth als laatste (openen kan daar lang duren).
-                        var candidates = cbPort.Items.OfType<PortItem>().OrderBy(p => p.IsBluetooth).ToList();
-                        link = await Task.Run(() =>
+                        foreach (var p in ports)
                         {
-                            var errors = new List<string>();
-                            foreach (var p in candidates)
+                            try { return (IObdLink)SerialLink.OpenAuto(p.Port, baud, SetStatus); }
+                            catch (Exception ex) { errors.Add(p.Port + ": " + ex.Message.Split('\n')[0]); }
+                        }
+                        return null;
+                    });
+                    if (link == null)
+                    {
+                        // Automatisch: geen OBD-2-adapter? Kijk of er een BMW DS2-kabel aan een auto hangt.
+                        if (Kind == KindAuto)
+                        {
+                            var dp = await Task.Run(() => FindDs2(ports.Where(p => !p.IsBluetooth).ToList()));
+                            if (dp != null)
                             {
-                                try { return (IObdLink)SerialLink.OpenAuto(p.Port, baud, SetStatus); }
-                                catch (Exception ex) { errors.Add(p.Port + ": " + ex.Message.Split('\n')[0]); }
+                                Log("Geen OBD-2-adapter gevonden, wel een BMW DS2-kabel met een antwoordende auto op " + dp.PortName);
+                                await ConnectDs2Async(dp);
+                                return;
                             }
-                            throw new IOException("Op geen enkele COM-poort is een ELM327-adapter gevonden.\n\n" + string.Join("\n", errors) +
-                                "\n\nIs de adapter aangesloten (USB) of gekoppeld (Bluetooth), en krijgt hij stroom (contact aan)?");
-                        });
+                        }
+                        throw new IOException(
+                            (Kind == KindAuto ? "Geen OBD-2-adapter en ook geen BMW DS2-kabel met een antwoordende auto gevonden." : "Geen ELM327-adapter gevonden.") +
+                            "\n\n" + string.Join("\n", errors) +
+                            "\n\nTips:\n• OBD-2-adapter: aangesloten (USB) of gekoppeld (Bluetooth), en contact aan? Bij Bluetooth zijn er vaak twee poorten: probeer beide.\n" +
+                            "• Laat de baudrate op 'Automatisch' staan.\n" + (Kind == KindAuto ? Ds2NotFoundTips : ""));
+                    }
+                    if (autoPort)
+                    {
                         string found = link.Description.Split(' ')[0];
                         int fi = cbPort.Items.Cast<object>().ToList().FindIndex(o => (o as PortItem)?.Port == found);
                         if (fi >= 0) cbPort.SelectedIndex = fi;
                         Log("Adapter automatisch gevonden op " + found);
-                    }
-                    else
-                    {
-                        if (!(cbPort.SelectedItem is PortItem pi)) throw new InvalidOperationException("Kies eerst een COM-poort. Geen poort in de lijst? Sluit de adapter aan of koppel hem via Bluetooth en klik op ↻.");
-                        link = await Task.Run(() => SerialLink.OpenAuto(pi.Port, baud, SetStatus));
                     }
                 }
 
@@ -1494,6 +1584,7 @@ namespace OBD2Scanner
 
                 string proto = Elm327.Protocols[Math.Max(0, cbProtocol.SelectedIndex)].Code;
                 string hint = garage.MostRecent?.Protocol;
+                if (hint != null && hint.Length != 1) hint = null;   // bv. "DS2": geen ELM-protocolnummer
                 if (!string.IsNullOrEmpty(hint) && proto == "0") Log($"Eerst protocol {hint} proberen (laatst gebruikt bij {garage.MostRecent.DisplayName}).");
                 await e.InitializeAsync(proto, SetStatus, hint);
 
@@ -1527,8 +1618,10 @@ namespace OBD2Scanner
         private async Task DisconnectAsync()
         {
             await StopLiveAsync();
+            modCts?.Cancel();
             elm?.Dispose();
             elm = null; obd = null;
+            if (ds2 != null) { ds2.Dispose(); ds2 = null; }
             UpdateConnectionUi();
             SetStatus("Verbinding verbroken.");
             Log("Verbinding verbroken door gebruiker.");
@@ -1546,19 +1639,22 @@ namespace OBD2Scanner
 
         private void UpdateConnectionUi()
         {
-            bool c = obd != null;
+            bool obdC = obd != null, dsC = ds2 != null, c = obdC || dsC;
             btnConnect.Text = c ? "Verbreken" : "Verbinden";
             btnConnect.BackColor = c ? Color.FromArgb(200, 60, 50) : Color.FromArgb(0, 120, 215);
+            cbKind.Enabled = !c;
             cbPort.Enabled = !c && !chkDemo.Checked;
             btnRefreshPorts.Enabled = !c && !chkDemo.Checked;
-            cbBaud.Enabled = !c && !chkDemo.Checked;
-            cbProtocol.Enabled = !c;
+            cbBaud.Enabled = !c && !chkDemo.Checked && Kind != KindDs2;     // DS2 is altijd 9600 baud
+            cbProtocol.Enabled = !c && Kind != KindDs2;
             chkDemo.Enabled = !c;
-            foreach (var ctl in needConnection) ctl.Enabled = c;
+            // Bij DS2 werken alleen de modulefuncties; de OBD-2-functies (live data, readiness, …) niet.
+            foreach (var ctl in needConnection) ctl.Enabled = obdC || (dsC && ds2Capable.Contains(ctl));
             if (liveCts != null) btnLive.Enabled = true;
+            UpdateModulesMode();
 
-            stAdapter.Text = c ? "Adapter: " + elm.AdapterVersion : "Adapter: –";
-            stProtocol.Text = c ? "Protocol: " + elm.ProtocolName : "Protocol: –";
+            stAdapter.Text = obdC ? "Adapter: " + elm.AdapterVersion : dsC ? (ds2Demo ? "Adapter: demo (DS2)" : "Adapter: K+DCAN/KKL-kabel") : "Adapter: –";
+            stProtocol.Text = obdC ? "Protocol: " + elm.ProtocolName : dsC ? "Protocol: BMW DS2 (9600 baud)" : "Protocol: –";
             if (!c)
             {
                 stVoltage.Text = "Accu: –";
@@ -1573,7 +1669,7 @@ namespace OBD2Scanner
         // =====================================================================
         private async Task RunAsync(string what, Func<Task> action, Control sender = null)
         {
-            if (obd == null) { Msg.Show(this, "Maak eerst verbinding met de adapter.", Text); return; }
+            if (obd == null && ds2 == null) { Msg.Show(this, "Maak eerst verbinding met de adapter.", Text); return; }
             if (sender != null) sender.Enabled = false;
             actionsRunning++;
             UseWaitCursor = true;
@@ -1581,7 +1677,7 @@ namespace OBD2Scanner
             try
             {
                 await action();
-                if (obd != null) SetStatus(what + ": gereed.");
+                if (obd != null || ds2 != null) SetStatus(what + ": gereed.");
             }
             catch (Exception ex)
             {
@@ -1593,7 +1689,7 @@ namespace OBD2Scanner
             {
                 actionsRunning--;
                 UseWaitCursor = false;
-                if (sender != null) sender.Enabled = obd != null;
+                if (sender != null) sender.Enabled = obd != null || (ds2 != null && ds2Capable.Contains(sender));
             }
         }
 
@@ -2551,8 +2647,13 @@ namespace OBD2Scanner
                             values[i] = "";
                         }
                     }
-                    if (chart.ChartAreas.Count > 0)
-                        foreach (var a in chart.ChartAreas) a.RecalculateAxesScale();
+                    // Kopie: tijdens het herberekenen kan de grafiek opnieuw worden opgebouwd (grafiekvenster, vinkjes).
+                    // Alleen cosmetisch (assen bijwerken): een fout hier mag live data nooit stoppen.
+                    foreach (var a in chart.ChartAreas.ToList())
+                    {
+                        if (!chart.ChartAreas.Contains(a)) continue;
+                        try { a.RecalculateAxesScale(); } catch (Exception) { }
+                    }
 
                     if (csv != null)
                     {
@@ -2571,6 +2672,7 @@ namespace OBD2Scanner
             {
                 SetStatus("Live data gestopt: " + ex.Message);
                 Log("Live data gestopt: " + ex.Message);
+                Log("Details: " + ex.GetType().Name + " " + ex.StackTrace?.Replace("\r\n", " | "));
                 if (obd == null) Msg.Show(this, "Live data gestopt: " + ex.Message, "Live data", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
             finally
@@ -2707,6 +2809,7 @@ namespace OBD2Scanner
                 if (d.TryGetValue("baud", out var baud) && int.TryParse(baud, out int bi) && bi < cbBaud.Items.Count) cbBaud.SelectedIndex = bi;
                 if (d.TryGetValue("protocol", out var pr) && int.TryParse(pr, out int pi) && pi < cbProtocol.Items.Count) cbProtocol.SelectedIndex = pi;
                 if (d.TryGetValue("demo", out var demo)) chkDemo.Checked = demo == "1";
+                if (d.TryGetValue("aansluiting", out var ak) && int.TryParse(ak, out int ki) && ki >= 0 && ki < cbKind.Items.Count) cbKind.SelectedIndex = ki;
                 if (d.TryGetValue("updateRepo", out var ur) && ur.Trim().Length > 0) txtUpdateRepo.Text = ur.Trim();
                 if (d.TryGetValue("updateAuto", out var ua)) chkUpdateAuto.Checked = ua == "1";
                 if (d.TryGetValue("updateLastCheck", out var lc) && long.TryParse(lc, out long ticks)) updateLastCheck = new DateTime(ticks);
@@ -2725,6 +2828,7 @@ namespace OBD2Scanner
                     "baud=" + cbBaud.SelectedIndex,
                     "protocol=" + cbProtocol.SelectedIndex,
                     "demo=" + (chkDemo.Checked ? "1" : "0"),
+                    "aansluiting=" + cbKind.SelectedIndex,
                     "taal=" + chosenLanguage,
                     "updateRepo=" + txtUpdateRepo.Text.Trim(),
                     "updateAuto=" + (chkUpdateAuto.Checked ? "1" : "0"),
