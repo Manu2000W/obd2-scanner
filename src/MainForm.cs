@@ -427,7 +427,8 @@ namespace OBD2Scanner
             pbModules = new ProgressBar { Width = S(200), Height = S(20), Margin = new Padding(S(10), S(8), 0, 0) };
             lblModProgress = new Label { AutoSize = true, Margin = new Padding(S(6), S(10), 0, 0), ForeColor = Color.DimGray };
             var btnInfo = Btn("Module-info…", b => RunAsync("Module-info lezen", ReadModuleInfoAsync, b));
-            var bar = Bar(btnScan, btnRead, btnClear, btnInfo, btnModStop, pbModules, lblModProgress);
+            var btnName = Btn("Naam geven…", b => { RenameModule(); return Task.CompletedTask; }, needsConn: false);
+            var bar = Bar(btnScan, btnRead, btnClear, btnInfo, btnName, btnModStop, pbModules, lblModProgress);
 
             cbProfile = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = S(290), Margin = new Padding(S(3), S(6), 0, 0) };
             cbProfile.SelectedIndexChanged += (s, e) =>
@@ -509,7 +510,47 @@ namespace OBD2Scanner
                 ? "De module gaf geen identificatiegegevens terug."
                 : string.Join("\r\n", items.Select(x => $"{x.Name}:  {x.Value}"));
             Log($"Module-info {m.Label}: " + text.Replace("\r\n", " | "));
-            Msg.Show(this, $"{m.Label}  [{m.Method ?? "?"}]\n\n{text}", "Module-info", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            string part = items.FirstOrDefault(x => x.Name == "BMW-onderdeelnummer").Value;
+            if (part == null)
+            {
+                Msg.Show(this, $"{m.Label}  [{m.Method ?? "?"}]\n\n{text}", "Module-info", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            var answer = Msg.Show(this, $"{m.Label}  [{m.Method ?? "?"}]\n\n{text}\n\nOnderdeelnummer online opzoeken? Zo kun je zien welke module dit is.",
+                "Module-info", MessageBoxButtons.YesNo, MessageBoxIcon.Information, MessageBoxDefaultButton.Button2);
+            if (answer == DialogResult.Yes)
+                try { Process.Start("https://www.google.com/search?q=" + Uri.EscapeDataString("BMW " + part.Replace(" ", ""))); } catch { }
+        }
+
+        /// <summary>Geeft de geselecteerde module een eigen naam; bewaard per profiel in modulenamen.txt.</summary>
+        private void RenameModule()
+        {
+            if (!(lvModules.SelectedItems.Count > 0 && lvModules.SelectedItems[0].Tag is EcuModule m) || CurrentProfile == null)
+            {
+                Msg.Show(this, "Klik eerst in de lijst op een regel van een module.", "Naam geven", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            string current = CurrentProfile.Modules.TryGetValue(m.Address, out var n) ? n : "";
+            string name = Prompt("Naam geven",
+                $"Naam voor module {m.AddressText} in profiel '{Lang.T(CurrentProfile.Name)}'.\n" +
+                "Tip: met 'Module-info…' zie je het onderdeelnummer, dat je online kunt opzoeken.\nLeeg laten = eigen naam verwijderen.",
+                current, vin: false);
+            if (name == null) return;
+            try { VehicleProfile.SaveUserName(CurrentProfile.Name, m.Address, name); }
+            catch (Exception ex) { Msg.Show(this, "Opslaan mislukt: " + ex.Message, "Naam geven", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+
+            string prof = CurrentProfile.Name;
+            LoadProfiles();                                    // ingebouwde naam terug als de eigen naam leeg is
+            var p = profiles.FirstOrDefault(x => x.Name == prof);
+            if (p != null) cbProfile.SelectedItem = p;
+            foreach (var mod in modules.Where(x => x.Extended == CurrentProfile.IsBmw)) mod.Name = CurrentProfile.ModuleName(mod.Address);
+            ShowModules();
+            if (currentVehicle != null && modules.Count > 0)
+            {
+                currentVehicle.Modules = modules.Select(GarageModule.From).ToList();
+                SaveGarage();
+            }
+            Log($"Module {m.AddressText} heet nu: {m.Name}");
         }
 
         private bool CheckModulesSupported()
@@ -1937,7 +1978,7 @@ namespace OBD2Scanner
 
         private void NewVehicle()
         {
-            string name = Prompt("Nieuwe auto", "Geef de auto een naam, bv. 'Lexus GS430' of 'BMW E39 528i'. De rest vul je daarna in.", "");
+            string name = Prompt("Nieuwe auto", "Geef de auto een naam, bv. 'Lexus GS430' of 'BMW E39 528i'. De rest vul je daarna in.", "", vin: false);
             if (string.IsNullOrWhiteSpace(name)) return;
             var v = new GarageVehicle { Name = name.Trim() };
             garage.Vehicles.Add(v);
@@ -2149,14 +2190,21 @@ namespace OBD2Scanner
         }
 
         /// <summary>Eenvoudig invoervenster.</summary>
-        private string Prompt(string title, string text, string value)
+        private string Prompt(string title, string text, string value, bool vin = true)
         {
-            using (var f = new Form { Text = title, FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent, MinimizeBox = false, MaximizeBox = false, ClientSize = new Size(S(460), S(150)), Font = Font })
+            text = Lang.T(text);
+            int textH = Math.Max(S(44), TextRenderer.MeasureText(text, Font, new Size(S(436), 0), TextFormatFlags.WordBreak).Height + S(6));
+            using (var f = new Form { Text = title, FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent, MinimizeBox = false, MaximizeBox = false, ClientSize = new Size(S(460), textH + S(106)), Font = Font })
             {
-                var lbl = new Label { Text = text, Left = S(12), Top = S(10), Width = S(436), Height = S(44) };
-                var tb = new TextBox { Text = value, Left = S(12), Top = S(60), Width = S(436), CharacterCasing = CharacterCasing.Upper, MaxLength = 20, Font = new Font("Consolas", 11F) };
-                var ok = new Button { Text = "OK", DialogResult = DialogResult.OK, Left = S(276), Top = S(105), Width = S(80), Height = S(30) };
-                var cancel = new Button { Text = "Annuleren", DialogResult = DialogResult.Cancel, Left = S(366), Top = S(105), Width = S(82), Height = S(30) };
+                var lbl = new Label { Text = text, Left = S(12), Top = S(10), Width = S(436), Height = textH };
+                var tb = new TextBox
+                {
+                    Text = value, Left = S(12), Top = textH + S(16), Width = S(436),
+                    CharacterCasing = vin ? CharacterCasing.Upper : CharacterCasing.Normal, MaxLength = vin ? 20 : 60,
+                    Font = vin ? new Font("Consolas", 11F) : new Font("Segoe UI", 10F)
+                };
+                var ok = new Button { Text = "OK", DialogResult = DialogResult.OK, Left = S(276), Top = textH + S(61), Width = S(80), Height = S(30) };
+                var cancel = new Button { Text = "Annuleren", DialogResult = DialogResult.Cancel, Left = S(366), Top = textH + S(61), Width = S(82), Height = S(30) };
                 f.Controls.AddRange(new Control[] { lbl, tb, ok, cancel });
                 f.AcceptButton = ok; f.CancelButton = cancel;
                 Lang.Apply(f);

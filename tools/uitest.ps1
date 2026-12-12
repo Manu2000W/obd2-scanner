@@ -55,6 +55,18 @@ Wait (M 'ScanModulesAsync') 120000; Pump 300
 "BMW-rijen: " + (F 'lvModules').Items.Count + "  " + (F 'lblModProgress').Text
 Shot "6b-alle-modules-bmw.png"
 "Onthouden modules: " + $gv.Modules.Count + ", geschiedenis " + $gv.History.Count
+# Eigen modulenaam: opslaan, herladen, weer verwijderen (eigen bestand van de gebruiker eerst bewaren)
+$namesFile = [OBD2Scanner.VehicleProfile]::UserNamesFile
+$namesBackup = if (Test-Path $namesFile) { [IO.File]::ReadAllBytes($namesFile) } else { $null }
+try {
+    $bmwName = $cbp.SelectedItem.Name
+    [OBD2Scanner.VehicleProfile]::SaveUserName($bmwName, 0x29, "Testnaam DSC")
+    M 'LoadProfiles'
+    "Eigen naam: " + (F 'cbProfile').SelectedItem.ModuleName(0x29)
+    [OBD2Scanner.VehicleProfile]::SaveUserName($bmwName, 0x29, "")
+    M 'LoadProfiles'
+    "Na verwijderen: " + (F 'cbProfile').SelectedItem.ModuleName(0x29)
+} finally { if ($namesBackup) { [IO.File]::WriteAllBytes($namesFile, $namesBackup) } else { Remove-Item $namesFile -ErrorAction SilentlyContinue } }
 $cbp.SelectedIndex = 0; (F 'chkQuickScan').Checked = $false
 $tabs.SelectedTab = (F 'pageOlder'); Pump 300
 $toy = F 'pageToyota'; $toy.Parent.SelectedTab = $toy; Pump 300

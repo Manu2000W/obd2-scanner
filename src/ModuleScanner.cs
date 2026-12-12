@@ -60,7 +60,8 @@ namespace OBD2Scanner
             List<int> addrs = onlyKnown && Profile.Modules.Count > 0
                 ? Profile.Modules.Keys.OrderBy(a => a).ToList()
                 : Enumerable.Range(Profile.ScanFrom, Math.Max(0, Profile.ScanTo - Profile.ScanFrom + 1)).ToList();
-            if (Profile.IsBmw) addrs.RemoveAll(a => a == 0xF1 || a == 0xDF || a > 0xFF);
+            // BMW: F1 = tester, DF en E0–EF = functionele groepsadressen (daar antwoorden meerdere modules tegelijk).
+            if (Profile.IsBmw) addrs.RemoveAll(a => a == 0xF1 || a == 0xDF || (a >= 0xE0 && a <= 0xEF) || a > 0xFF);
             else addrs.RemoveAll(a => a == 0x7DF || (a >= 0x7E8 && a <= 0x7EF));
 
             int canErrors = 0;
@@ -90,24 +91,30 @@ namespace OBD2Scanner
                     progress?.Report((i, addrs.Count, $"Adres {aText} ({found.Count} gevonden)"));
 
                     await elm.SendAsync(Profile.IsBmw ? $"ATCEA{a:X2}" : $"ATSH{a:X3}", 1500);
-                    string raw = await elm.SendAsync("3E00", 1500);
-                    if (raw.ToUpperInvariant().Contains("CAN ERROR") && ++canErrors >= 5)
-                        throw new InvalidOperationException("De adapter meldt herhaaldelijk 'CAN ERROR'. Staat het contact aan en is dit een CAN-auto?");
-
-                    foreach (var (respId, payload) in ParseHeaderLines(raw))
+                    // BMW: sommige modules (o.a. JBBF, KOMBI, CIC bij de E9x) negeren TesterPresent 3E00 en antwoorden
+                    // alleen op 3E01; andere (o.a. EGS) juist alleen op 3E00. Daarom 3E01 als tweede poging.
+                    foreach (string probe in Profile.IsBmw ? new[] { "3E00", "3E01" } : new[] { "3E00" })
                     {
-                        bool positive = payload.Length >= 1 && payload[0] == 0x7E;
-                        bool negative = payload.Length >= 2 && payload[0] == 0x7F && payload[1] == 0x3E;
-                        if (!(positive || negative) || found.ContainsKey(a)) continue;
-                        if (Profile.IsBmw && respId != 0x600 + a) continue;   // antwoord van een andere module
-                        found[a] = new EcuModule
+                        string raw = await elm.SendAsync(probe, 1500);
+                        if (raw.ToUpperInvariant().Contains("CAN ERROR") && ++canErrors >= 5)
+                            throw new InvalidOperationException("De adapter meldt herhaaldelijk 'CAN ERROR'. Staat het contact aan en is dit een CAN-auto?");
+
+                        foreach (var (respId, payload) in ParseHeaderLines(raw))
                         {
-                            Address = a,
-                            Extended = Profile.IsBmw,
-                            RequestId = Profile.IsBmw ? 0x6F1 : a,
-                            ResponseId = respId,
-                            Name = Profile.ModuleName(a),
-                        };
+                            bool positive = payload.Length >= 1 && payload[0] == 0x7E;
+                            bool negative = payload.Length >= 2 && payload[0] == 0x7F && payload[1] == 0x3E;
+                            if (!(positive || negative) || found.ContainsKey(a)) continue;
+                            if (Profile.IsBmw && respId != 0x600 + a) continue;   // antwoord van een andere module
+                            found[a] = new EcuModule
+                            {
+                                Address = a,
+                                Extended = Profile.IsBmw,
+                                RequestId = Profile.IsBmw ? 0x6F1 : a,
+                                ResponseId = respId,
+                                Name = Profile.ModuleName(a),
+                            };
+                        }
+                        if (found.ContainsKey(a)) break;
                     }
                 }
                 progress?.Report((addrs.Count, addrs.Count, $"{found.Count} module(s) gevonden"));
@@ -146,9 +153,12 @@ namespace OBD2Scanner
 
         private async Task SelectAsync(EcuModule m)
         {
+            // Vaste, ruime wachttijd (ATAT0 + ATST C8 = 800 ms, opnieuw na elk ontvangen frame): modules achter een
+            // gateway (o.a. BMW K-CAN) zijn trager dan de motor, en sommige sturen eerst 'even geduld' (7F xx 78).
+            // Met adaptieve timing (ingesteld op de snelle motorcomputer) kwam het antwoord dan net te laat.
             var cmds = m.Extended
-                ? new[] { "ATH0", "ATSH6F1", $"ATCEA{m.Address:X2}", $"ATCRA{m.ResponseId:X3}", "ATFCSH6F1", $"ATFCSD{m.Address:X2}300000", "ATFCSM1" }
-                : new[] { "ATH0", $"ATSH{m.RequestId:X3}", $"ATCRA{m.ResponseId:X3}", $"ATFCSH{m.RequestId:X3}", "ATFCSD300000", "ATFCSM1" };
+                ? new[] { "ATH0", "ATAT0", "ATSTC8", "ATSH6F1", $"ATCEA{m.Address:X2}", $"ATCRA{m.ResponseId:X3}", "ATFCSH6F1", $"ATFCSD{m.Address:X2}300000", "ATFCSM1" }
+                : new[] { "ATH0", "ATAT0", "ATSTC8", $"ATSH{m.RequestId:X3}", $"ATCRA{m.ResponseId:X3}", $"ATFCSH{m.RequestId:X3}", "ATFCSD300000", "ATFCSM1" };
             foreach (var cmd in cmds) await elm.SendAsync(cmd, 1500);
         }
 
@@ -156,7 +166,15 @@ namespace OBD2Scanner
         private async Task<ObdResponse> QueryAsync(EcuModule m, string request, int timeout)
         {
             var r = await elm.QueryAsync(request, timeout);
-            return m.Extended ? r.WithoutLeadingByte(0xF1) : r;
+            if (m.Extended) r = r.WithoutLeadingByte(0xF1);
+            // Alleen 'even geduld' (NRC 78) en geen echt antwoord binnen de wachttijd: één keer opnieuw vragen.
+            if (r.Messages.Count > 0 && r.Messages.All(x => x.Length >= 3 && x[0] == 0x7F && x[2] == 0x78))
+            {
+                await Task.Delay(500);
+                r = await elm.QueryAsync(request, timeout);
+                if (m.Extended) r = r.WithoutLeadingByte(0xF1);
+            }
+            return r;
         }
 
         // ------------------------------------------------------------------
@@ -301,7 +319,12 @@ namespace OBD2Scanner
                 {
                     var r = await QueryAsync(m, "1A80", 4000);
                     var p = r.FirstPayload(0x5A, 0x80);
-                    if (p != null) result.Add(("Identificatie (KWP 1A 80)", Format(p, "ascii") + "\r\n   HEX: " + BitConverter.ToString(p).Replace("-", " ")));
+                    if (p != null)
+                    {
+                        string part = Profile.IsBmw ? BmwPartNumber(p) : null;
+                        if (part != null) result.Add(("BMW-onderdeelnummer", part));
+                        result.Add(("Identificatie (KWP 1A 80)", Format(p, "ascii") + "\r\n   HEX: " + BitConverter.ToString(p).Replace("-", " ")));
+                    }
                 }
             }
             finally
@@ -309,6 +332,24 @@ namespace OBD2Scanner
                 await elm.RestoreSessionAsync();
             }
             return result;
+        }
+
+        /// <summary>
+        /// BMW KWP-identificatie (1A 80): bytes 2–5 bevatten het onderdeelnummer als BCD, bv. 00 00 09 18 44 32 → 9 184 432.
+        /// </summary>
+        public static string BmwPartNumber(byte[] p)
+        {
+            if (p == null || p.Length < 6) return null;
+            var sb = new StringBuilder();
+            for (int i = 2; i < 6; i++)
+            {
+                int hi = p[i] >> 4, lo = p[i] & 0x0F;
+                if (hi > 9 || lo > 9) return null;
+                sb.Append(hi).Append(lo);
+            }
+            string s = sb.ToString().TrimStart('0');
+            if (s.Length != 7) return null;
+            return $"{s[0]} {s.Substring(1, 3)} {s.Substring(4)}";
         }
 
         private static string Format(byte[] p, string fmt)

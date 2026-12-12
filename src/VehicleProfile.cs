@@ -98,9 +98,10 @@ namespace OBD2Scanner
                 VinPrefixes = new List<string> { "WBA", "WBS", "WBY", "WMW", "WMZ" },
                 Modules = new Dictionary<int, string>
                 {
-                    [0x00] = "Junction box (JBE)", [0x01] = "Airbag (ACSM/MRS)", [0x02] = "Stuurkolomschakelaar (SZL)",
-                    [0x12] = "Motor (DME)", [0x13] = "Motor 2 (DME2)", [0x18] = "Automaat (EGS)", [0x29] = "Remmen / stabiliteit (DSC)",
-                    [0x40] = "Toegang / start (CAS)", [0x60] = "Instrumentenpaneel (KOMBI)", [0x64] = "Parkeersensoren (PDC)",
+                    [0x00] = "Junction box (JBE/JBBF)", [0x01] = "Airbag (ACSM/MRS)", [0x02] = "Stuurkolomschakelaar (SZL)",
+                    [0x12] = "Motor (DME)", [0x13] = "Motor 2 (DME2)", [0x17] = "Brandstofpompregeling (EKPS)", [0x18] = "Automaat (EGS)",
+                    [0x29] = "Remmen / stabiliteit (DSC)", [0x40] = "Toegang / start (CAS)", [0x56] = "Dakfunctiecentrum (FZD)",
+                    [0x60] = "Instrumentenpaneel (KOMBI)", [0x63] = "Navigatie / radio (CIC/CCC)", [0x64] = "Parkeersensoren (PDC)",
                     [0x72] = "Voetruimtemodule / licht (FRM)", [0x78] = "Klimaatregeling (IHKA)",
                 },
                 CodeFormat = "hex",
@@ -147,7 +148,49 @@ namespace OBD2Scanner
                     catch (Exception ex) { warn?.Invoke($"Profiel {Path.GetFileName(file)} overgeslagen: {ex.Message}"); }
                 }
             }
+            ApplyUserNames(list, warn);
             return list;
+        }
+
+        // ------------------------------------------------------------------
+        //  Eigen modulenamen (door de gebruiker gegeven, los van de profielen
+        //  zodat nieuwe ingebouwde namen in een update gewoon doorkomen)
+        // ------------------------------------------------------------------
+        public static string UserNamesFile => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "OBD2Scanner", "modulenamen.txt");
+
+        private static void ApplyUserNames(List<VehicleProfile> list, Action<string> warn)
+        {
+            try
+            {
+                if (!File.Exists(UserNamesFile)) return;
+                foreach (var line in File.ReadAllLines(UserNamesFile, Encoding.UTF8))
+                {
+                    if (line.Length == 0 || line.StartsWith("#")) continue;
+                    var parts = line.Split('\t');
+                    if (parts.Length < 3) continue;
+                    var p = list.FirstOrDefault(x => x.Name.Equals(parts[0], StringComparison.OrdinalIgnoreCase));
+                    if (p == null) continue;
+                    try { p.Modules[Convert.ToInt32(parts[1], 16)] = parts[2]; } catch { }
+                }
+            }
+            catch (Exception ex) { warn?.Invoke("Eigen modulenamen niet gelezen: " + ex.Message); }
+        }
+
+        /// <summary>Slaat een eigen naam voor een module-adres op (leeg = eigen naam verwijderen).</summary>
+        public static void SaveUserName(string profile, int address, string name)
+        {
+            var lines = File.Exists(UserNamesFile) ? File.ReadAllLines(UserNamesFile, Encoding.UTF8).ToList()
+                : new List<string> { "# Eigen modulenamen: profiel <TAB> adres (hex) <TAB> naam" };
+            string key = profile + "\t" + address.ToString(address <= 0xFF ? "X2" : "X3") + "\t";
+            lines.RemoveAll(l =>
+            {
+                var p = l.Split('\t');
+                if (p.Length < 2 || !p[0].Equals(profile, StringComparison.OrdinalIgnoreCase)) return false;
+                try { return Convert.ToInt32(p[1], 16) == address; } catch { return false; }
+            });
+            if (!string.IsNullOrWhiteSpace(name)) lines.Add(key + name.Replace("\t", " ").Trim());
+            Directory.CreateDirectory(Path.GetDirectoryName(UserNamesFile));
+            File.WriteAllLines(UserNamesFile, lines, new UTF8Encoding(false));
         }
 
         /// <summary>Kiest het profiel op basis van het chassisnummer (langste passende VIN-begin).</summary>

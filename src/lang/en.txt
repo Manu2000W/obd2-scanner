@@ -1182,3 +1182,18 @@ Onbekend ({0})	Unknown ({0})
 nog geen meting	not measured yet
  ({0} nog zonder meting)	 ({0} not measured yet)
 ({0} nog zonder meting)	({0} not measured yet)
+# BMW-modules, eigen namen
+Naam geven…	Rename…
+Naam geven	Rename module
+Naam voor module {0} in profiel '{1}'.	Name for module {0} in profile '{1}'.
+Tip: met 'Module-info…' zie je het onderdeelnummer, dat je online kunt opzoeken.	Tip: 'Module info…' shows the part number, which you can look up online.
+Leeg laten = eigen naam verwijderen.	Leave empty to remove your own name.
+BMW-onderdeelnummer	BMW part number
+Onderdeelnummer online opzoeken? Zo kun je zien welke module dit is.	Look up the part number online? That shows which module this is.
+Module {0} heet nu: {1}	Module {0} is now called: {1}
+Opslaan mislukt: {0}	Saving failed: {0}
+Eigen modulenamen niet gelezen: {0}	Own module names not read: {0}
+Junction box (JBE/JBBF)	Junction box (JBE/JBBF)
+Brandstofpompregeling (EKPS)	Fuel pump control (EKPS)
+Dakfunctiecentrum (FZD)	Roof function centre (FZD)
+Navigatie / radio (CIC/CCC)	Navigation / radio (CIC/CCC)
