@@ -14,7 +14,7 @@ using System.Windows.Forms.DataVisualization.Charting;
 
 namespace OBD2Scanner
 {
-    public sealed class MainForm : Form
+    public sealed partial class MainForm : Form
     {
         // ---- Status ----
         private Elm327 elm;
@@ -117,8 +117,10 @@ namespace OBD2Scanner
             BuildUi();
             RefreshPorts();
             LoadSettings();
+            ShowMoreConnection(cbBaud.SelectedIndex > 0 || cbProtocol.SelectedIndex > 0);
             UpdateConnectionUi();
             Lang.Apply(this);
+            Load += (s, e) => CreatePageHandles();
 
             var logTimer = new System.Windows.Forms.Timer { Interval = 250 };
             logTimer.Tick += (s, e) => FlushLog();
@@ -185,12 +187,12 @@ namespace OBD2Scanner
         {
             // --- Bovenbalk: verbinding ---
             var top = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(S(6)), WrapContents = true, BackColor = Color.FromArgb(242, 245, 250) };
-            cbKind = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = S(250) };
+            cbKind = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = S(235) };
             cbKind.Items.AddRange(new object[] { "Automatisch", "OBD-2-adapter (ELM327, vLinker, OBDLink)", "BMW DS2-kabel (K+DCAN/KKL)" });
             cbKind.SelectedIndex = 0;
             cbKind.SelectedIndexChanged += (s, e) => UpdateConnectionUi();
             new ToolTip().SetToolTip(cbKind, Lang.T("Automatisch: de app zoekt zelf een OBD-2-adapter of een BMW DS2-kabel met een antwoordende auto."));
-            cbPort = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = S(300) };
+            cbPort = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = S(260) };
             btnRefreshPorts = new Button { Text = "↻", Width = S(32), Height = S(25) };
             btnRefreshPorts.Click += (s, e) => RefreshPorts();
             cbPort.SelectedIndexChanged += (s, e) => OnPortChanged();
@@ -227,9 +229,15 @@ namespace OBD2Scanner
                 }
             };
             // Rij 1: verbinding. Rij 2: instellingen die alleen voor een OBD-2-adapter gelden.
-            top.Controls.AddRange(new Control[] { Lbl("Aansluiting:"), cbKind, Lbl("Poort:"), cbPort, btnRefreshPorts, chkDemo, btnConnect, Lbl("Taal:"), cbLanguage,
-                                                  Lbl("Baudrate:"), cbBaud, Lbl("Protocol:"), cbProtocol });
-            top.SetFlowBreak(cbLanguage, true);
+            // Baudrate en protocol zitten achter "Meer instellingen": bijna niemand hoeft ze te wijzigen.
+            lnkMoreConn = new LinkLabel { Text = "Meer ▾", AutoSize = true, Margin = new Padding(S(10), S(8), 0, 0), Tag = "notranslate" };
+            lnkMoreConn.LinkClicked += (s, e) => ShowMoreConnection(!moreConnShown);
+            lblBaud = Lbl("Baudrate:"); lblProtocol = Lbl("Protocol:");
+            top.Controls.AddRange(new Control[] { Lbl("Aansluiting:"), cbKind, Lbl("Poort:"), cbPort, btnRefreshPorts, chkDemo, btnConnect, Lbl("Taal:"), cbLanguage, lnkMoreConn,
+                                                  lblBaud, cbBaud, lblProtocol, cbProtocol });
+            top.SetFlowBreak(lnkMoreConn, true);
+            btnConnect.TextChanged += (s, e) => UpdateHome();
+            btnConnect.EnabledChanged += (s, e) => UpdateHome();
 
             // --- Statusbalk ---
             var status = new StatusStrip();
@@ -239,19 +247,26 @@ namespace OBD2Scanner
             stVoltage = new ToolStripStatusLabel("Accu: –") { BorderSides = ToolStripStatusLabelBorderSides.Left };
             status.Items.AddRange(new ToolStripItem[] { stState, stAdapter, stProtocol, stVoltage });
 
-            tabs = new TabControl { Dock = DockStyle.Fill, Padding = new Point(S(14), S(5)) };
-            tabs.TabPages.Add(pageOverview = BuildOverviewPage());
-            tabs.TabPages.Add(pageGarage = BuildGaragePage());
-            tabs.TabPages.Add(pageDtc = BuildDtcPage());
-            tabs.TabPages.Add(pageTests = BuildTestsPage());
-            tabs.TabPages.Add(pageModules = BuildModulesPage());
-            tabs.TabPages.Add(pageOlder = BuildOlderCarsPage());
-            tabs.TabPages.Add(pageLive = BuildLivePage());
-            tabs.TabPages.Add(pageAdvanced = BuildAdvancedPage());
-            tabs.TabPages.Add(pageLog = BuildLogPage());
-            tabs.TabPages.Add(pageHelp = BuildHelpPage());
+            tabs = new HeaderlessTabControl { Dock = DockStyle.Fill, Padding = new Point(S(14), S(5)) };
+            pageOverview = BuildOverviewPage();
+            pageGarage = BuildGaragePage();
+            pageDtc = BuildDtcPage();
+            pageTests = BuildTestsPage();
+            pageModules = BuildModulesPage();
+            pageOlder = BuildOlderCarsPage();
+            pageLive = BuildLivePage();
+            pageAdvanced = BuildAdvancedPage();
+            pageLog = BuildLogPage();
+            pageHelp = BuildHelpPage();
+            // Het startscherm na de pagina's opbouwen (de tegels verwijzen ernaar), maar als eerste tonen.
+            // (TabPages.Insert werkt niet betrouwbaar voordat het venster bestaat, daarom in deze volgorde toevoegen.)
+            pageHome = BuildHomePage();
+            tabs.TabPages.AddRange(new[] { pageHome, pageOverview, pageGarage, pageDtc, pageTests, pageModules, pageOlder, pageLive, pageAdvanced, pageLog, pageHelp });
+            tabs.SelectedTab = pageHome;
+            tabs.SelectedIndexChanged += (s, e) => OnPageChanged();
 
             Controls.Add(tabs);
+            Controls.Add(BuildNavBar());
             Controls.Add(top);
             Controls.Add(status);
         }
@@ -341,8 +356,23 @@ namespace OBD2Scanner
         {
             grpReady.Text = ReadyTitle;
             lblReadyNote.Text = ReadyNote;
-            lvReady.Columns[0].Text = Lang.T("Monitor");
-            lvReady.Columns[1].Text = Lang.T("Status");
+            SetColumnText(lvReady, 0, Lang.T("Monitor"));
+            SetColumnText(lvReady, 1, Lang.T("Status"));
+        }
+
+        /// <summary>
+        /// Kolomkop veilig wijzigen. Een ListView die net voor het eerst getekend wordt (pagina pas zichtbaar
+        /// via het startscherm) weigert dat soms met "ColumnInfo kan niet worden ingesteld"; dan na het tekenen opnieuw.
+        /// </summary>
+        private static void SetColumnText(ListView lv, int col, string text)
+        {
+            if (col >= lv.Columns.Count || lv.Columns[col].Text == text) return;
+            try { lv.Columns[col].Text = text; }
+            catch (InvalidOperationException)
+            {
+                if (lv.IsHandleCreated)
+                    lv.BeginInvoke(new Action(() => { try { lv.Columns[col].Text = text; } catch (InvalidOperationException) { } }));
+            }
         }
 
         // ---------------- Foutcodes ----------------
@@ -874,8 +904,8 @@ namespace OBD2Scanner
             // Rechts: de modules in plaats van readiness (bestaat niet bij DS2).
             grpReady.Text = $"Regelmodules (BMW DS2) – {ds2Modules.Count}";
             lblReadyNote.Text = "De datum is de productieweek van de module. Een duidelijk latere datum dan de rest wijst meestal op een vervangen module.";
-            lvReady.Columns[0].Text = Lang.T("Module");
-            lvReady.Columns[1].Text = Lang.T("Status");
+            SetColumnText(lvReady, 0, Lang.T("Module"));
+            SetColumnText(lvReady, 1, Lang.T("Status"));
             lvReady.BeginUpdate();
             lvReady.Items.Clear();
             foreach (var m in ds2Modules)
@@ -1806,6 +1836,7 @@ namespace OBD2Scanner
                 lblMil.BackColor = Color.Gainsboro;
                 lblMil.ForeColor = Color.DimGray;
             }
+            UpdateHome();
         }
 
         // =====================================================================
@@ -2479,6 +2510,7 @@ namespace OBD2Scanner
             string name = currentVehicle?.DisplayName;
             info["Voertuig"].Text = name != null ? (dec != null && dec != name ? $"{name}   ({dec})" : name)
                 : dec ?? (obd != null ? "Onbekende auto – koppel hem in het tabblad 'Mijn auto's'" : "–");
+            UpdateHome();
         }
 
         private void DecodeVinManually()

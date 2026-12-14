@@ -1,4 +1,4 @@
-# GUI-test: opent het hoofdvenster in demo-modus, doorloopt de tabbladen en maakt schermafbeeldingen.
+﻿# GUI-test: opent het hoofdvenster in demo-modus, doorloopt de tabbladen en maakt schermafbeeldingen.
 # Gebruik: powershell -STA -ExecutionPolicy Bypass -File tools\uitest.ps1
 param([string]$OutDir = "$PSScriptRoot\..\screenshots", [string]$Taal = "nl")
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -27,11 +27,21 @@ $testGarage = Join-Path $env:TEMP "obd2-uitest-garage.json"; Remove-Item $testGa
 $form.GetType().GetField("garage", $BF).SetValue($form, (New-Object OBD2Scanner.Garage $testGarage))
 (F 'chkUpdateAuto').Checked = $false
 $form.Show(); Pump 500
+$tabs = F 'tabs'
+"Startscherm: tab=" + $tabs.SelectedTab.Text + ", tegels=" + (F 'homeTiles').Count + ", terugbalk zichtbaar=" + (F 'navBar').Visible
+Shot "0-start.png"
+(F 'cbKind').SelectedIndex = 1   # OBD-2, ongeacht wat de gebruiker zelf laatst koos
 (F 'chkDemo').Checked = $true
 Wait (M 'ConnectAsync'); Pump 500
 "Status: " + (F 'stState').Text
-$tabs = F 'tabs'
+"Na verbinden: tab=" + $tabs.SelectedTab.Text + ", terugbalk=" + (F 'navBar').Visible + " '" + (F 'lblNavTitle').Text + "'"
 Shot "1-overzicht.png"
+M 'GoHome'; Pump 300
+"Start na verbinden: " + (F 'lblHomeState').Text + " | " + (F 'lblHomeSub').Text + " | knop=" + (F 'btnHomeConnect').Text
+Shot "0b-start-verbonden.png"
+(F 'homeTiles')[1].GetType().GetMethod('OnClick', $BF).Invoke((F 'homeTiles')[1], @([EventArgs]::Empty)); Pump 200
+"Tegel 2 geklikt: tab=" + $tabs.SelectedTab.Text
+$tabs.SelectedTab = (F 'pageOverview'); Pump 200
 "Auto: " + (F 'currentVehicle').DisplayName + " | " + (F 'info')['Voertuig'].Text
 $tabs.SelectedTab = (F 'pageDtc'); Pump 300
 Wait (M 'RunAsync' @('Foutcodes lezen', [Func[Threading.Tasks.Task]] { M 'ReadDtcsAsync' }, $null))

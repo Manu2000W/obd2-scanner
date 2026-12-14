@@ -1323,3 +1323,21 @@ OBD Scanner – foutcodes opgeslagen vóór wissen	OBD Scanner – fault codes s
 Auto:	Car:
 Km-stand:	Odometer:
 Wat:	What:
+# ---------- Startscherm (experimental-ui) ----------
+Verbonden	Connected
+Verbonden met {0}	Connected to {0}
+BMW DS2 (9600 baud)	BMW DS2 (9600 baud)
+Sluit de adapter aan, zet het contact aan en klik op Verbinden.	Plug in the adapter, switch the ignition on and click Connect.
+Auto, VIN, motorlampje en readiness	Car, VIN, check engine light and readiness
+Motorstoring lezen en wissen	Read and clear engine faults
+ABS, airbag, versnellingsbak en meer	ABS, airbag, gearbox and more
+Toerental, temperaturen en grafieken	RPM, temperatures and charts
+Je auto's, geschiedenis en laatste foutcodes	Your cars, history and last fault codes
+Lambdasondes en zelftests van de motor	Oxygen sensors and engine self-tests
+Toyota/Lexus knippercodes en BMW DS2	Toyota/Lexus blink codes and BMW DS2
+Eigen commando's voor kenners	Custom commands for experts
+Alles wat de app met de auto uitwisselt	Everything the app exchanges with the car
+Uitleg, updates en over deze app	Instructions, updates and about this app
+Terug naar het startscherm (Alt+Home)	Back to the start screen (Alt+Home)
+Meer ▾	More ▾
+Minder ▴	Less ▴

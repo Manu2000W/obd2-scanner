@@ -7,6 +7,10 @@ Het programma gebruikt .NET Framework 4.8, dat standaard in Windows zit.
 
 **Download:** zie [Releases](../../releases) → `OBD2Scanner.exe`.
 
+> **Branch `experimental-ui`:** nieuw startscherm met grote tegels in plaats van tabbladen. Elke pagina heeft bovenaan een knop **‹ Start** (of Alt+Home) om terug te gaan. Baudrate en protocol zitten achter **Meer ▾**. Nog niet uitgebracht.
+
+![Startscherm](screenshots/0-start.png)
+![Startscherm – verbonden](screenshots/0b-start-verbonden.png)
 ![Overzicht](screenshots/1-overzicht.png)
 ![Overzicht – BMW DS2](screenshots/1b-overzicht-ds2.png)
 ![Mijn auto's](screenshots/9-mijn-autos.png)
