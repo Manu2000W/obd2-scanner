@@ -36,6 +36,19 @@ namespace OBD2Scanner
         public List<string> Codes { get; set; } = new List<string>();
     }
 
+    /// <summary>Eén foutcode zoals hij het laatst gelezen is, met omschrijving (voor 'Laatste foutcodes').</summary>
+    public sealed class SavedFault
+    {
+        public DateTime Date { get; set; }
+        /// <summary>Bron: "Motor", "Alle modules" of "BMW DS2".</summary>
+        public string Source { get; set; } = "";
+        /// <summary>Module, bv. "7E0  Motor (ECM)"; leeg bij de motor via OBD-2.</summary>
+        public string Module { get; set; } = "";
+        public string Code { get; set; } = "";
+        public string Status { get; set; } = "";
+        public string Description { get; set; } = "";
+    }
+
     public sealed class GarageVehicle
     {
         public string Id { get; set; } = Guid.NewGuid().ToString("N");
@@ -57,6 +70,18 @@ namespace OBD2Scanner
         public DateTime? LastSeen { get; set; }
         public List<GarageModule> Modules { get; set; } = new List<GarageModule>();
         public List<GarageRecord> History { get; set; } = new List<GarageRecord>();
+        /// <summary>De laatst gelezen foutcodes, per bron/module (een nieuwe lezing vervangt die van dezelfde bron en module).</summary>
+        public List<SavedFault> LastFaults { get; set; } = new List<SavedFault>();
+
+        /// <summary>
+        /// Vervangt de laatst bekende foutcodes van deze bron (en, als opgegeven, alleen van deze modules) door een nieuwe lezing.
+        /// </summary>
+        public void SetLastFaults(string source, IEnumerable<string> modules, IEnumerable<SavedFault> faults)
+        {
+            var mods = modules?.ToList();
+            LastFaults.RemoveAll(f => f.Source == source && (mods == null || mods.Contains(f.Module)));
+            LastFaults.AddRange(faults);
+        }
 
         public string DisplayName => !string.IsNullOrWhiteSpace(Name) ? Name
             : !string.IsNullOrWhiteSpace(Make + Model) ? $"{Make} {Model}".Trim()
@@ -92,6 +117,8 @@ namespace OBD2Scanner
                 v.Modules = v.Modules ?? new List<GarageModule>();
                 v.History = v.History ?? new List<GarageRecord>();
                 foreach (var h in v.History) { h.Codes = h.Codes ?? new List<string>(); h.Date = h.Date.ToLocalTime(); }
+                v.LastFaults = v.LastFaults ?? new List<SavedFault>();
+                foreach (var f in v.LastFaults) f.Date = f.Date.ToLocalTime();
                 v.FirstSeen = v.FirstSeen.ToLocalTime();
                 if (v.LastSeen.HasValue) v.LastSeen = v.LastSeen.Value.ToLocalTime();
             }
@@ -151,6 +178,43 @@ namespace OBD2Scanner
             var p = pids?.Where(x => x % 0x20 != 0).ToList() ?? new List<int>();
             if (p.Count == 0 && string.IsNullOrEmpty(calId)) return "";
             return $"{protocol}|{calId}|{string.Join(",", p.Select(x => x.ToString("X2")))}";
+        }
+
+        /// <summary>Map voor opgeslagen foutcodes (tekstbestanden). Te overschrijven voor tests.</summary>
+        public static string FaultArchiveFolder { get; set; } =
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "OBD Scanner", "Foutcodes");
+
+        /// <summary>
+        /// Schrijft foutcodes als leesbaar tekstbestand naar <see cref="FaultArchiveFolder"/> en geeft het pad terug.
+        /// </summary>
+        public static string ArchiveFaults(GarageVehicle v, string what, IEnumerable<SavedFault> faults, double? odometer, string adapter)
+        {
+            Directory.CreateDirectory(FaultArchiveFolder);
+            string car = v?.DisplayName ?? "Onbekende auto";
+            string safe = new string(car.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c).ToArray()).Trim();
+            string file = Path.Combine(FaultArchiveFolder, $"{DateTime.Now:yyyy-MM-dd HHmmss} {safe}.txt");
+            var list = faults.ToList();
+            var sb = new StringBuilder();
+            sb.AppendLine(Lang.T("OBD Scanner – foutcodes opgeslagen vóór wissen"));
+            sb.AppendLine(new string('=', 60));
+            sb.AppendLine(Lang.T("Datum:") + "      " + DateTime.Now.ToString("dd-MM-yyyy HH:mm:ss"));
+            sb.AppendLine(Lang.T("Auto:") + "       " + car);
+            if (!string.IsNullOrEmpty(v?.Vin)) sb.AppendLine($"VIN:        {v.Vin}");
+            if (!string.IsNullOrEmpty(v?.Plate)) sb.AppendLine(Lang.T("Kenteken:") + "   " + v.Plate);
+            if (odometer.HasValue) sb.AppendLine(Lang.T("Km-stand:") + "   " + odometer.Value.ToString("0"));
+            if (!string.IsNullOrEmpty(adapter)) sb.AppendLine($"Adapter:    {adapter}");
+            sb.AppendLine(Lang.T("Wat:") + "        " + Lang.T(what));
+            sb.AppendLine();
+            if (list.Count == 0) sb.AppendLine(Lang.T("Geen foutcodes gevonden."));
+            foreach (var g in list.GroupBy(f => f.Module))
+            {
+                if (!string.IsNullOrEmpty(g.Key)) sb.AppendLine(Lang.T(g.Key));
+                foreach (var f in g)
+                    sb.AppendLine($"   {f.Code,-12} {Lang.T(f.Status),-22} {Lang.T(f.Description)}");
+                sb.AppendLine();
+            }
+            File.WriteAllText(file, sb.ToString(), new UTF8Encoding(true));
+            return file;
         }
 
         public static void AddRecord(GarageVehicle v, GarageRecord r)

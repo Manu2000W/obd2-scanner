@@ -93,8 +93,13 @@ namespace OBD2Scanner
                               : null;
             info.Country = Country(vin.Substring(0, 2));
 
-            // Modeljaar
-            int yi = YearChars.IndexOf(vin[9]);
+            // Modeljaar (positie 10): alleen verplicht in Noord-Amerika (VIN begint met 1–5). Buiten Noord-Amerika
+            // gebruiken de meeste merken die positie voor iets anders (bv. Mazda 'JMZ…1…' is geen 2001, BMW en Toyota
+            // zetten er vaak een 0); alleen de VW-groep vult hem ook in Europa betrouwbaar in. Anders liever geen jaar
+            // dan een verkeerd jaar.
+            bool northAmerica = "12345".IndexOf(vin[0]) >= 0;
+            bool vagEurope = new[] { "WVW", "WV1", "WV2", "WVG", "WAU", "WUA", "WA1", "TMB", "VSS", "TRU" }.Contains(wmi);
+            int yi = northAmerica || vagEurope ? YearChars.IndexOf(vin[9]) : -1;
             if (yi >= 0)
             {
                 int y = 1980 + yi;
@@ -111,6 +116,21 @@ namespace OBD2Scanner
             if ("12345".IndexOf(vin[0]) >= 0)
                 info.CheckDigit = CheckDigitOk(vin) ? "controlecijfer klopt" : "controlecijfer klopt NIET";
             return info;
+        }
+
+        /// <summary>
+        /// Het jaar dat oudere versies van de app (t/m 2.3.0) uit positie 10 haalden, ongeacht het land.
+        /// Gebruikt om automatisch ingevulde, onbetrouwbare bouwjaren in 'Mijn auto's' op te ruimen.
+        /// </summary>
+        public static string LegacyYear(string vin)
+        {
+            vin = (vin ?? "").Trim().ToUpperInvariant();
+            if (vin.Length != 17) return null;
+            int yi = YearChars.IndexOf(vin[9]);
+            if (yi < 0) return null;
+            int y = 1980 + yi, maxYear = DateTime.Now.Year + 1;
+            while (y + 30 <= maxYear) y += 30;
+            return y.ToString();
         }
 
         public static bool CheckDigitOk(string vin)

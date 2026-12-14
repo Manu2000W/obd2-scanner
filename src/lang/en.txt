@@ -1292,3 +1292,34 @@ Meeluisteren met het CAN-verkeer...	Listening to CAN traffic...
 {0} module(s) gevonden – {1} ID('s) met eigen verkeer overgeslagen	{0} module(s) found – {1} ID(s) with their own traffic skipped
 {0} module(s) gevonden (adapter {1}× herstart na 'CAN ERROR') – {2} ID('s) met eigen verkeer overgeslagen	{0} module(s) found (adapter restarted {1}× after 'CAN ERROR') – {2} ID(s) with their own traffic skipped
 {0} ({1}, ELM327-compatibel)	{0} ({1}, ELM327 compatible)
+Bouwjaar {0} van {1} verwijderd: dat kwam uit het VIN, maar dit merk zet daar geen bouwjaar in. Vul het zelf in bij 'Mijn auto's'.	Model year {0} of {1} removed: it came from the VIN, but this make does not put the model year there. Enter it yourself in 'My cars'.
+# Alleen zoeken
+Alleen zoeken (foutcodes later lezen)	Search only (read fault codes later)
+Eerst alleen kijken welke modules er zijn. Uitlezen doe je daarna met 'Foutcodes opnieuw lezen'.	First just see which modules there are. Read them afterwards with 'Read fault codes again'.
+{0} module(s) gevonden – klik 'Foutcodes opnieuw lezen' om ze uit te lezen	{0} module(s) found – click 'Read fault codes again' to read them
+# Opslaan en wissen, laatste foutcodes
+Laatste foutcodes	Latest fault codes
+Gelezen	Read
+Map met opgeslagen foutcodes openen	Open folder with saved fault codes
+Nog geen foutcodes gelezen bij deze auto.	No fault codes read for this car yet.
+geen foutcodes	no fault codes
+Kan de map niet openen: {0}	Cannot open the folder: {0}
+Laatste controle	Final check
+Je staat op het punt om te wissen: {0}.	You are about to clear: {0}.
+Wil je de foutcodes eerst opslaan? Ze komen dan als tekstbestand op deze computer en bij de auto in 'Mijn auto's'.	Do you want to save the fault codes first? They will be stored as a text file on this computer and with the car in 'My cars'.
+Dit kan niet ongedaan worden gemaakt.	This cannot be undone.
+Opslaan en wissen	Save and clear
+Alleen wissen	Clear only
+alle foutcodes van de motorregeling (opgeslagen en wachtend) en het freeze frame	all fault codes of the engine control unit (stored and pending) and the freeze frame
+de foutcodes van module	the fault codes of module
+het foutgeheugen van module	the fault memory of module
+Motor – opgeslagen vóór wissen	Engine – saved before clearing
+Module {0} – opgeslagen vóór wissen	Module {0} – saved before clearing
+BMW DS2 {0} – opgeslagen vóór wissen	BMW DS2 {0} – saved before clearing
+Foutcodes opgeslagen vóór wissen: {0}	Fault codes saved before clearing: {0}
+Opgeslagen in:	Saved in:
+Opslaan is mislukt, daarom is er niets gewist:	Saving failed, so nothing was cleared:
+OBD Scanner – foutcodes opgeslagen vóór wissen	OBD Scanner – fault codes saved before clearing
+Auto:	Car:
+Km-stand:	Odometer:
+Wat:	What:

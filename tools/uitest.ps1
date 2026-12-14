@@ -12,6 +12,8 @@ $global:uiErrors = New-Object System.Collections.ArrayList
 [Windows.Forms.Application]::add_ThreadException({ param($s, $e) [void]$global:uiErrors.Add($e.Exception.ToString()) })
 [Windows.Forms.Application]::EnableVisualStyles()
 [OBD2Scanner.Msg]::Suppress = $true   # nooit een melding op het scherm van de gebruiker
+$archive = Join-Path $env:TEMP "obd2-uitest-foutcodes"; Remove-Item $archive -Recurse -ErrorAction SilentlyContinue
+[OBD2Scanner.Garage]::FaultArchiveFolder = $archive   # nooit in de Documenten van de gebruiker
 [OBD2Scanner.Lang]::Load($Taal)
 try {
 $form = New-Object OBD2Scanner.MainForm
@@ -50,6 +52,15 @@ M 'FillGarageList' @($gv); Pump 300
 $tabs.SelectedTab = (F 'pageModules'); Pump 300
 Wait (M 'ScanModulesAsync') 120000; Pump 300
 "Module-rijen: " + (F 'lvModules').Items.Count + "  " + (F 'lblModProgress').Text
+# Alleen zoeken, daarna apart lezen
+(F 'chkSearchOnly').Checked = $true
+Wait (M 'ScanModulesAsync') 120000; Pump 300
+$unread = @((F 'modules') | Where-Object { -not $_.Read }).Count
+"Alleen zoeken: " + (F 'modules').Count + " modules, ongelezen=" + $unread + " | " + (F 'lblModProgress').Text
+Wait (M 'ReadModulesAsync') 120000; Pump 300
+"Daarna lezen: ongelezen=" + @((F 'modules') | Where-Object { -not $_.Read }).Count + " | " + (F 'lblModProgress').Text
+Shot "6c-alleen-zoeken.png"
+(F 'chkSearchOnly').Checked = $false
 Shot "6-alle-modules.png"
 $cbp = F 'cbProfile'; for ($pi = 0; $pi -lt $cbp.Items.Count; $pi++) { if ($cbp.Items[$pi].Name -like 'BMW*') { $cbp.SelectedIndex = $pi } }; (F 'chkQuickScan').Checked = $true; Pump 200
 Wait (M 'ScanModulesAsync') 120000; Pump 300
@@ -103,13 +114,40 @@ M 'PopOutChart'; Pump 3000
 $cw = F 'chartWindow'
 $bmp = New-Object Drawing.Bitmap $cw.Width, $cw.Height; $cw.DrawToBitmap($bmp, (New-Object Drawing.Rectangle 0, 0, $cw.Width, $cw.Height)); $bmp.Save("$OutDir\3b-grafiek-venster.png"); $bmp.Dispose()
 "Grafiekvenster: open=" + ($cw -ne $null) + ", grafiek in venster=" + ((F 'chart').Parent -eq $cw) + ", tabel volle hoogte=" + (F 'liveSplit').Panel2Collapsed
-$cw.Close(); Pump 500
+try { $cw.Close() } catch { "FOUT BIJ SLUITEN GRAFIEKVENSTER: " + ($_.Exception.InnerException.ToString() -split "`r?`n" | Select-Object -First 12) -join ' | ' }
+Pump 500
 "Na sluiten: grafiek terug=" + ((F 'chart').Parent -eq (F 'liveSplit').Panel2) + ", knop=" + (F 'btnChartPopup').Text
 Wait (M 'StopLiveAsync'); Wait $live
 "Live: " + (F 'lblRate').Text
 "Live status: " + (F 'stState').Text
 ((F 'txtLog').Text -split "`r`n" | Where-Object { $_ -match 'Live data gestopt|Details:' }) | Select-Object -First 3
+# --- Wissen met tweede bevestiging ---
+$tabs.SelectedTab = (F 'pageDtc'); Pump 200
+Wait (M 'RunAsync' @('Foutcodes lezen', [Func[Threading.Tasks.Task]] { M 'ReadDtcsAsync' }, $null)); Pump 200
+$rows = (F 'lvDtc').Items.Count
+$q = [OBD2Scanner.Msg]::TestAnswers
+$q.Enqueue([Windows.Forms.DialogResult]::Yes); $q.Enqueue([Windows.Forms.DialogResult]::Cancel)   # 1e venster Ja, 2e venster Annuleren
+Wait (M 'RunAsync' @('Foutcodes wissen', [Func[Threading.Tasks.Task]] { M 'ClearDtcsAsync' }, $null)); Pump 200
+Wait (M 'RunAsync' @('Foutcodes lezen', [Func[Threading.Tasks.Task]] { M 'ReadDtcsAsync' }, $null)); Pump 200
+"Wissen, 2e venster Annuleren: foutcoderijen voor=$rows na=" + (F 'lvDtc').Items.Count + ", bestanden=" + @(Get-ChildItem $archive -ErrorAction SilentlyContinue).Count
+$q.Enqueue([Windows.Forms.DialogResult]::Yes); $q.Enqueue([Windows.Forms.DialogResult]::Yes)      # Ja, dan 'Opslaan en wissen'
+Wait (M 'RunAsync' @('Foutcodes wissen', [Func[Threading.Tasks.Task]] { M 'ClearDtcsAsync' }, $null)); Pump 300
+$files = @(Get-ChildItem $archive -Filter *.txt -ErrorAction SilentlyContinue)
+"Opslaan en wissen: bestanden=" + $files.Count + ", foutcoderijen na=" + (F 'lvDtc').Items.Count + " (" + (F 'lvDtc').Items[0].Text + ")"
+if ($files.Count) { "   inhoud: " + ((Get-Content $files[0].FullName -Encoding UTF8 | Where-Object { $_ -match 'P0|Wat|Auto' }) -join ' / ') }
+"Geschiedenis bevat 'opgeslagen vóór wissen': " + [bool]($gv.History | Where-Object { $_.Source -like '*opgeslagen*' })
+# Module wissen: 'Alleen wissen'
+$tabs.SelectedTab = (F 'pageModules'); Pump 200
+Wait (M 'ReadModulesAsync') 120000; Pump 300
+$lvm = F 'lvModules'; $sel = $lvm.Items | Where-Object { $_.Tag -and $_.Tag.Dtcs.Count -gt 0 } | Select-Object -First 1
+$sel.Selected = $true; $modName = $sel.Tag.Label; $before = $sel.Tag.Dtcs.Count
+$q.Enqueue([Windows.Forms.DialogResult]::Yes); $q.Enqueue([Windows.Forms.DialogResult]::No)       # Ja, dan 'Alleen wissen'
+Wait (M 'ClearModuleAsync') 60000; Pump 300
+"Module $modName alleen wissen: codes voor=$before na=" + ((F 'modules') | Where-Object { $_.Label -eq $modName }).Dtcs.Count + ", bestanden=" + @(Get-ChildItem $archive -Filter *.txt).Count
+"Meldingen (laatste controle) gezien: " + @([OBD2Scanner.Msg]::Suppressed | Where-Object { $_ -like '*Laatste controle*' -or $_ -like '*Final check*' }).Count
 $tabs.SelectedTab = (F 'pageGarage'); M 'FillGarageList' @($gv); Pump 300
+"Laatste foutcodes bij auto: " + (F 'lvLastFaults').Items.Count + " rijen | " + (((F 'lvLastFaults').Items | Select-Object -First 3 | ForEach-Object { $_.SubItems[1].Text + ' ' + $_.SubItems[2].Text }) -join ' ; ')
+Shot "9b-laatste-foutcodes.png"
 Shot "9-mijn-autos.png"
 $tabs.SelectedTab = (F 'pageAdvanced'); Pump 300
 Wait (M 'ScanEcusAsync'); Pump 300
@@ -122,7 +160,8 @@ $form.Width = 1240; $form.Height = 800; $tabs.SelectedTab = (F 'pageHelp'); Pump
 Shot "10-help-updates.png"
 (F 'chkUpdateAuto').Checked = $true
 $form.GetType().GetField("chosenLanguage", $BF).SetValue($form, "nl")   # eigen taalinstelling niet wijzigen
-$form.Close(); Pump 2000
+try { $form.Close() } catch { "FOUT BIJ SLUITEN: " + ($_.Exception.InnerException.ToString() -split "`r?`n" | Select-Object -First 12) -join ' | ' }
+Pump 2000
 } finally {
     # Altijd de eigen instellingen terugzetten, ook als de test halverwege misgaat.
     if ($settingsBackup) { [IO.File]::WriteAllBytes($settingsFile, $settingsBackup) } else { Remove-Item $settingsFile -ErrorAction SilentlyContinue }

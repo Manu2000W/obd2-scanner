@@ -57,7 +57,7 @@ namespace OBD2Scanner
 
         private ListView lvModules;
         private ComboBox cbProfile;
-        private CheckBox chkQuickScan;
+        private CheckBox chkQuickScan, chkSearchOnly;
         private Label lblProfile;
         private List<VehicleProfile> profiles = new List<VehicleProfile>();
         private VehicleProfile CurrentProfile => cbProfile?.SelectedItem as VehicleProfile;
@@ -133,10 +133,27 @@ namespace OBD2Scanner
             voltTimer.Start();
 
             // Timers stoppen zodra het venster dicht is, anders schrijven ze naar al verwijderde controls.
-            FormClosed += (s, e) => { logTimer.Stop(); voltTimer.Stop(); logTimer.Dispose(); voltTimer.Dispose(); };
+            FormClosed += (s, e) =>
+            {
+                logTimer.Stop(); voltTimer.Stop(); logTimer.Dispose(); voltTimer.Dispose();
+                // De grafiek zelf opruimen: MS Chart kan bij het opruimen een NullReferenceException geven als de grafiek
+                // eerder is omgebouwd (grafiekvenster, vinkjes). Dat mag nooit een foutmelding bij het afsluiten opleveren.
+                try
+                {
+                    chart.Series.Clear();
+                    chart.ChartAreas.Clear();
+                    chart.Parent?.Controls.Remove(chart);
+                    chart.Dispose();
+                }
+                catch (NullReferenceException) { }
+                catch (ObjectDisposedException) { }
+            };
 
             Shown += async (s, e) =>
             {
+                // Pas hier (niet in de constructor): zo schrijft het nooit naar een garage die nog vervangen wordt.
+                CleanUnreliableVinYears();
+                FillGarageList();
                 if (Environment.GetCommandLineArgs().Contains("--na-update"))
                 {
                     SetStatus($"Bijgewerkt naar versie {Updater.CurrentVersion}. Je gegevens zijn bewaard gebleven.");
@@ -468,6 +485,10 @@ namespace OBD2Scanner
             profInfo = Bar(lblProfile);
             bar.Controls.Add(chkQuickScan);
             bar.Controls.SetChildIndex(chkQuickScan, 1);
+            chkSearchOnly = new CheckBox { Text = "Alleen zoeken (foutcodes later lezen)", AutoSize = true, Margin = new Padding(S(8), S(9), 0, 0) };
+            new ToolTip().SetToolTip(chkSearchOnly, Lang.T("Eerst alleen kijken welke modules er zijn. Uitlezen doe je daarna met 'Foutcodes opnieuw lezen'."));
+            bar.Controls.Add(chkSearchOnly);
+            bar.Controls.SetChildIndex(chkSearchOnly, 2);
             LoadProfiles();
             foreach (var b in new Control[] { btnScan, btnRead, btnClear, btnInfo }) ds2Capable.Add(b);
 
@@ -622,11 +643,21 @@ namespace OBD2Scanner
             }
         }
 
-        private Task ScanModulesAsync() => ds2 != null ? ScanDs2Async() : RunModuleJobAsync(async (scanner, ct) =>
+        private Task ScanModulesAsync() => ScanModulesCoreAsync(read: !chkSearchOnly.Checked);
+
+        /// <summary>Modules zoeken; met <paramref name="read"/> ook meteen de foutcodes lezen.</summary>
+        private Task ScanModulesCoreAsync(bool read) => ds2 != null ? ScanDs2Async(read) : RunModuleJobAsync(async (scanner, ct) =>
         {
             modules = await scanner.ScanAsync(chkQuickScan.Checked, ModProgress(), ct);
             ShowModules();
             Log($"Modules gevonden ({CurrentProfile.Name}): {modules.Count}" + (modules.Count > 0 ? " → " + string.Join(", ", modules.Select(m => m.AddressText)) : ""));
+            if (!read)
+            {
+                // Alleen zoeken: foutcodes later met 'Foutcodes opnieuw lezen'. Modules wel onthouden, geen geschiedenisregel.
+                lblModProgress.Text = Lang.T($"{modules.Count} module(s) gevonden – klik 'Foutcodes opnieuw lezen' om ze uit te lezen");
+                await RememberModulesAsync(recordHistory: false);
+                return;
+            }
             if (modules.Count > 0) await scanner.ReadDtcsAsync(modules, ModProgress(), ct);
             LogModuleSummary();
             await RememberModulesAsync();
@@ -635,7 +666,7 @@ namespace OBD2Scanner
         private Task ReadModulesAsync()
         {
             if (ds2 != null) return ReadDs2FaultsAsync();
-            if (modules.Count == 0) return ScanModulesAsync();
+            if (modules.Count == 0) return ScanModulesCoreAsync(read: true);   // nog niets gezocht: zoeken én lezen
             return RunModuleJobAsync(async (scanner, ct) =>
             {
                 await scanner.ReadDtcsAsync(modules, ModProgress(), ct);
@@ -644,13 +675,19 @@ namespace OBD2Scanner
             });
         }
 
-        private async Task RememberModulesAsync()
+        private async Task RememberModulesAsync(bool recordHistory = true)
         {
             var v = currentVehicle;
             if (v == null || modules.Count == 0) return;
             v.Modules = modules.Select(GarageModule.From).ToList();
             if (string.IsNullOrEmpty(v.ProfileName) && CurrentProfile != null) v.ProfileName = CurrentProfile.Name;
-            await RecordHistoryAsync("Alle modules", modules.SelectMany(m => m.Dtcs.Select(d => $"{m.AddressText}:{d.Code}")));
+            if (recordHistory && modules.Any(m => m.Read))
+            {
+                await RecordHistoryAsync("Alle modules", modules.SelectMany(m => m.Dtcs.Select(d => $"{m.AddressText}:{d.Code}")));
+                var read = modules.Where(m => m.Read && m.Error == null).ToList();
+                StoreLastFaults("Alle modules", read.Select(m => m.Label), ModuleFaults(read));
+            }
+            else SaveGarage();
         }
 
         private void LogModuleSummary()
@@ -677,12 +714,23 @@ namespace OBD2Scanner
                 "Zet het contact AAN, maar laat de motor UIT staan. Is de oorzaak niet opgelost, dan komt de code terug.",
                 "Module wissen", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
             if (answer != DialogResult.Yes) return;
+            var choice = ConfirmWipeFinal(Lang.T("de foutcodes van module") + " " + Lang.T(m.Label));
+            if (choice == WipeChoice.Cancel) return;
 
             await RunModuleJobAsync(async (scanner, ct) =>
             {
+                // Eerst (opnieuw) lezen: nodig om op te slaan, en om de leesmethode te kennen als de module nog niet gelezen was.
+                if (choice == WipeChoice.SaveAndWipe || m.Method == null)
+                {
+                    await scanner.ReadDtcsAsync(new[] { m }, ModProgress(), ct);
+                    ShowModules();
+                }
+                if (choice == WipeChoice.SaveAndWipe && !await SaveFaultsBeforeWipeAsync($"Module {m.Label} – opgeslagen vóór wissen", ModuleFaults(new[] { m })))
+                    return;
                 var (ok, msg) = await scanner.ClearDtcsAsync(m);
                 Log($"Wissen {m.Label}: {msg}");
                 await scanner.ReadDtcsAsync(new[] { m }, ModProgress(), ct);
+                StoreLastFaults("Alle modules", new[] { m.Label }, ModuleFaults(new[] { m }));
                 ShowModules();
                 Msg.Show(this, ok ? $"Module {m.Label}: foutcodes gewist." + (m.Dtcs.Count > 0 ? $"\n\nEr staan nog/weer {m.Dtcs.Count} code(s): de storing is waarschijnlijk nog aanwezig." : "")
                                          : $"Module {m.Label}: {msg}",
@@ -859,7 +907,7 @@ namespace OBD2Scanner
             }
         }
 
-        private Task ScanDs2Async() => RunDs2JobAsync(async ct =>
+        private Task ScanDs2Async(bool read) => RunDs2JobAsync(async ct =>
         {
             var addrs = chkQuickScan.Checked
                 ? Ds2.Modules.Keys.Concat(Ds2.UserNames.Keys.Where(k => k <= 0xFF).Select(k => (byte)k)).Distinct().OrderBy(a => a).ToList()
@@ -872,13 +920,14 @@ namespace OBD2Scanner
                 lblModProgress.Text = Lang.T("Geen modules gevonden. Contact aan? Staat het schuifje van de kabel op K-line?");
                 return;
             }
-            await ReadDs2FaultsCoreAsync(ct);
+            if (read) await ReadDs2FaultsCoreAsync(ct);
+            else lblModProgress.Text = Lang.T($"{ds2Modules.Count} module(s) gevonden – klik 'Foutcodes opnieuw lezen' om ze uit te lezen");
             await IdentifyDs2VehicleAsync();
         });
 
         private Task ReadDs2FaultsAsync()
         {
-            if (ds2Modules.Count == 0) return ScanDs2Async();
+            if (ds2Modules.Count == 0) return ScanDs2Async(read: true);
             return RunDs2JobAsync(async ct =>
             {
                 await ReadDs2FaultsCoreAsync(ct);
@@ -934,7 +983,12 @@ namespace OBD2Scanner
         }
 
         private Task RecordDs2HistoryAsync()
-            => RecordHistoryAsync("BMW DS2", ds2Modules.Where(m => m.HasFaults == true).Select(m => $"{m.Address:X2}: {m.Faults}"));
+        {
+            if (!ds2Modules.Any(m => m.HasFaults != null)) return Task.CompletedTask;   // nog niets gelezen: geen geschiedenisregel
+            var read = ds2Modules.Where(m => m.HasFaults != null).ToList();
+            StoreLastFaults("BMW DS2", read.Select(m => m.Label), Ds2Faults(read));
+            return RecordHistoryAsync("BMW DS2", ds2Modules.Where(m => m.HasFaults == true).Select(m => $"{m.Address:X2}: {m.Faults}"));
+        }
 
         private Task ClearDs2Async()
         {
@@ -948,11 +1002,21 @@ namespace OBD2Scanner
                     (airbag ? "LET OP – airbagsysteem: wis alleen als de oorzaak is verholpen. Gaat het airbaglampje daarna niet uit, dan werkt de airbag mogelijk niet. Laat het dan nakijken.\n\n" : "") +
                     "Contact AAN, motor UIT. Is de oorzaak niet opgelost, dan komt de fout terug.",
                     "Foutgeheugen wissen", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return Task.CompletedTask;
+            var choice = ConfirmWipeFinal(Lang.T("het foutgeheugen van module") + " " + Lang.T(m.Label));
+            if (choice == WipeChoice.Cancel) return Task.CompletedTask;
             return RunDs2JobAsync(async ct =>
             {
+                if (choice == WipeChoice.SaveAndWipe)
+                {
+                    await ds2.ReadFaultsAsync(m);   // actueel foutgeheugen (ruwe data) opslaan
+                    var faults = Ds2Faults(new[] { m });
+                    if (faults.Count == 0) faults.Add(new SavedFault { Date = DateTime.Now, Source = "BMW DS2", Module = m.Label, Code = "—", Description = m.Faults });
+                    if (!await SaveFaultsBeforeWipeAsync($"BMW DS2 {m.Label} – opgeslagen vóór wissen", faults)) return;
+                }
                 var (ok, msg) = await ds2.ClearFaultsAsync(m);
                 Log($"DS2 wissen {m.Label}: {msg}");
                 await ds2.ReadFaultsAsync(m);
+                StoreLastFaults("BMW DS2", new[] { m.Label }, Ds2Faults(new[] { m }));
                 ShowDs2Modules();
                 await RecordHistoryAsync("BMW DS2 – gewist", new[] { $"{m.Address:X2}: {m.Faults}" });
                 Msg.Show(this, ok ? $"{m.Label}: foutgeheugen gewist." : $"{m.Label}: {msg}", "Foutgeheugen wissen",
@@ -1991,7 +2055,7 @@ namespace OBD2Scanner
             left.Controls.Add(lvGarage);
 
             // Details
-            var grpDetails = new GroupBox { Text = "Gegevens", Dock = DockStyle.Top, Height = S(330), Padding = new Padding(S(8)) };
+            var grpDetails = new GroupBox { Text = "Gegevens", Dock = DockStyle.Top, Height = S(285), Padding = new Padding(S(8)) };
             var t = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4 };
             t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(80)));
             t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
@@ -2016,7 +2080,7 @@ namespace OBD2Scanner
             t.Controls.Add(cbGarageProfile, 1, 4);
             t.SetColumnSpan(cbGarageProfile, 3);
             t.Controls.Add(new Label { Text = "Notities:", AutoSize = true, Margin = new Padding(0, S(7), 0, 0) }, 0, 5);
-            var notes = new TextBox { Dock = DockStyle.Fill, Multiline = true, ScrollBars = ScrollBars.Vertical, Height = S(70), Margin = new Padding(S(2), S(3), S(8), S(3)) };
+            var notes = new TextBox { Dock = DockStyle.Fill, Multiline = true, ScrollBars = ScrollBars.Vertical, Height = S(40), Margin = new Padding(S(2), S(3), S(8), S(3)) };
             garageFields["Notities"] = notes;
             t.Controls.Add(notes, 1, 5);
             t.SetColumnSpan(notes, 3);
@@ -2030,13 +2094,25 @@ namespace OBD2Scanner
             for (int i = 0; i < 7; i++) t.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             grpDetails.Controls.Add(t);
 
-            lblGarageInfo = new Label { Dock = DockStyle.Top, Height = S(48), ForeColor = Color.DimGray, Padding = new Padding(S(4), S(4), 0, 0) };
-            var grpHist = new GroupBox { Text = "Geschiedenis", Dock = DockStyle.Fill, Padding = new Padding(S(8)) };
+            lblGarageInfo = new Label { Dock = DockStyle.Top, Height = S(36), ForeColor = Color.DimGray, Padding = new Padding(S(4), S(4), 0, 0) };
+            // Onder de gegevens: tabjes 'Laatste foutcodes' en 'Geschiedenis'
+            garageTabs = new TabControl { Dock = DockStyle.Fill, Padding = new Point(S(10), S(4)) };
+            var tabFaults = new TabPage("Laatste foutcodes") { Padding = new Padding(S(4)) };
+            lvLastFaults = MakeList(("Gelezen", 100), ("Module", 170), ("Code", 70), ("Status", 105), ("Omschrijving", 500));
+            lvLastFaults.ShowGroups = false;
+            var btnArchive = Btn("Map met opgeslagen foutcodes openen", b => { OpenFaultArchive(); return Task.CompletedTask; }, needsConn: false);
+            var faultsBar = Bar(btnArchive);
+            faultsBar.Dock = DockStyle.Bottom;
+            tabFaults.Controls.Add(lvLastFaults);
+            tabFaults.Controls.Add(faultsBar);
+            var tabHist = new TabPage("Geschiedenis") { Padding = new Padding(S(4)) };
             lvHistory = MakeList(("Datum", 115), ("Wat", 110), ("Km-stand", 75), ("Foutcodes", 600));
-            grpHist.Controls.Add(lvHistory);
+            tabHist.Controls.Add(lvHistory);
+            garageTabs.TabPages.Add(tabFaults);
+            garageTabs.TabPages.Add(tabHist);
 
             var right = new Panel { Dock = DockStyle.Fill };
-            right.Controls.Add(grpHist);
+            right.Controls.Add(garageTabs);
             right.Controls.Add(lblGarageInfo);
             right.Controls.Add(grpDetails);
 
@@ -2090,6 +2166,7 @@ namespace OBD2Scanner
             foreach (var p in profiles) cbGarageProfile.Items.Add(Lang.T(p.Name));
             cbGarageProfile.SelectedIndex = 0;
             lvHistory.Items.Clear();
+            ShowLastFaults(v);
             if (v == null)
             {
                 foreach (var tb in garageFields.Values) tb.Text = "";
@@ -2114,6 +2191,58 @@ namespace OBD2Scanner
                 it.ForeColor = h.Codes.Count == 0 ? Color.DarkGreen : Color.Firebrick;
                 lvHistory.Items.Add(it);
             }
+        }
+
+        private TabControl garageTabs;
+        private ListView lvLastFaults;
+
+        /// <summary>Tabje 'Laatste foutcodes': per module de laatst gelezen codes van deze auto.</summary>
+        private void ShowLastFaults(GarageVehicle v)
+        {
+            if (lvLastFaults == null) return;
+            lvLastFaults.BeginUpdate();
+            lvLastFaults.Items.Clear();
+            var list = v?.LastFaults ?? new List<SavedFault>();
+            foreach (var f in list.OrderBy(f => f.Source == "Motor" ? 0 : 1).ThenBy(f => f.Module).ThenBy(f => f.Code))
+            {
+                var it = new ListViewItem(f.Date.ToString("dd-MM-yyyy HH:mm"));
+                it.SubItems.Add(Lang.T(string.IsNullOrEmpty(f.Module) ? f.Source : f.Module));
+                it.SubItems.Add(f.Code);
+                it.SubItems.Add(Lang.T(f.Status));
+                it.SubItems.Add(Lang.T(f.Description));
+                it.ForeColor = f.Code == "—" ? Color.DarkGreen : Color.Firebrick;
+                lvLastFaults.Items.Add(it);
+            }
+            if (list.Count == 0)
+                lvLastFaults.Items.Add(new ListViewItem(v == null ? "" : Lang.T("Nog geen foutcodes gelezen bij deze auto.")) { ForeColor = Color.DimGray });
+            lvLastFaults.EndUpdate();
+        }
+
+        private void OpenFaultArchive()
+        {
+            try
+            {
+                Directory.CreateDirectory(Garage.FaultArchiveFolder);
+                Process.Start("explorer.exe", "\"" + Garage.FaultArchiveFolder + "\"");
+            }
+            catch (Exception ex) { Msg.Show(this, "Kan de map niet openen: " + ex.Message, "Foutcodes"); }
+        }
+
+        /// <summary>Werkt 'Laatste foutcodes' van de verbonden auto bij na een lezing.</summary>
+        private void StoreLastFaults(string source, IEnumerable<string> modulesRead, List<SavedFault> faults)
+        {
+            var v = currentVehicle;
+            if (v == null) return;
+            // Module zonder foutcodes: één regel '—' zodat je ziet dat hij gelezen is en schoon was.
+            var mods = modulesRead?.ToList();
+            if (mods != null)
+                foreach (var m in mods.Where(m => !faults.Any(f => f.Module == m)))
+                    faults.Add(new SavedFault { Date = DateTime.Now, Source = source, Module = m, Code = "—", Status = "", Description = "geen foutcodes" });
+            else if (faults.Count == 0)
+                faults.Add(new SavedFault { Date = DateTime.Now, Source = source, Code = "—", Description = "geen foutcodes" });
+            v.SetLastFaults(source, mods, faults);
+            SaveGarage();
+            if (SelectedGarageVehicle == v) ShowLastFaults(v);
         }
 
         private void SaveGarageFields()
@@ -2149,6 +2278,27 @@ namespace OBD2Scanner
             if (vi.Manufacturer != null) garageFields["Merk"].Text = vi.Manufacturer;
             if (vi.Model != null) garageFields["Model"].Text = vi.Model;
             if (vi.ModelYear != null) garageFields["Bouwjaar"].Text = vi.ModelYear;
+        }
+
+        /// <summary>
+        /// Oudere versies vulden het bouwjaar altijd uit positie 10 van het VIN, ook waar dat niet klopt (bv. Mazda
+        /// voor Europa: 2001 i.p.v. 2014). Staat er precies dat automatisch afgeleide jaar en geeft het VIN nu geen
+        /// betrouwbaar jaar, dan wordt het leeggemaakt. Een zelf ingevuld ander jaar blijft staan.
+        /// </summary>
+        private void CleanUnreliableVinYears()
+        {
+            bool changed = false;
+            foreach (var v in garage.Vehicles)
+            {
+                if (string.IsNullOrEmpty(v.Vin) || string.IsNullOrEmpty(v.Year)) continue;
+                if (v.Year == VinDecoder.LegacyYear(v.Vin) && VinDecoder.Decode(v.Vin).ModelYear == null)
+                {
+                    Log($"Bouwjaar {v.Year} van {v.DisplayName} verwijderd: dat kwam uit het VIN, maar dit merk zet daar geen bouwjaar in. Vul het zelf in bij 'Mijn auto's'.");
+                    v.Year = "";
+                    changed = true;
+                }
+            }
+            if (changed) SaveGarage();
         }
 
         private static void FillFromVin(GarageVehicle v, VinInfo vi)
@@ -2481,6 +2631,7 @@ namespace OBD2Scanner
             SetStatus("Foutcodes: " + summary);
             Log("Foutcodes gelezen: " + summary + (list.Count > 0 ? " → " + string.Join(", ", list.Select(d => d.Code)) : ""));
             await RecordHistoryAsync("Motor", list.Select(d => $"{d.Code} ({d.Kind.ToLowerInvariant()})"));
+            StoreLastFaults("Motor", null, EngineFaults(list));
 
             var ms = await obd.ReadMonitorStatusAsync();
             if (ms != null)
@@ -2504,8 +2655,17 @@ namespace OBD2Scanner
                 "die verdwijnen pas als de auto zelf vaststelt dat de storing weg is.",
                 "Foutcodes wissen", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
             if (answer != DialogResult.Yes) return;
+            var choice = ConfirmWipeFinal("alle foutcodes van de motorregeling (opgeslagen en wachtend) en het freeze frame");
+            if (choice == WipeChoice.Cancel) return;
 
             await StopLiveAsync();
+            if (choice == WipeChoice.SaveAndWipe)
+            {
+                // Eerst actueel lezen en opslaan; lukt dat niet, dan niet wissen.
+                var current = await obd.ReadAllDtcsAsync(null);
+                var faults = EngineFaults(current);
+                if (!await SaveFaultsBeforeWipeAsync("Motor – opgeslagen vóór wissen", faults)) return;
+            }
             bool ok = await obd.ClearDtcsAsync();
             Log(ok ? "Foutcodes gewist (mode 04 bevestigd)." : "Wissen foutcodes niet bevestigd door de auto.");
             if (ok) await RecordHistoryAsync("Motor – gewist", new string[0]);
@@ -2519,6 +2679,79 @@ namespace OBD2Scanner
             {
                 Msg.Show(this, "De auto heeft het wissen niet bevestigd.\n\nVeel auto's weigeren dit als de motor draait. " +
                     "Zet de motor uit, het contact aan en probeer het opnieuw.", "Foutcodes wissen", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        }
+
+        // ---------- Wissen: tweede bevestiging en opslaan vóór wissen ----------
+        private enum WipeChoice { Cancel, WipeOnly, SaveAndWipe }
+
+        /// <summary>
+        /// Tweede, laatste bevestiging vóór het wissen, met de keuze om de foutcodes eerst op te slaan.
+        /// 'Annuleren' is de standaardknop (Enter/Esc wist nooit).
+        /// </summary>
+        private WipeChoice ConfirmWipeFinal(string what)
+        {
+            string text = Lang.T("Laatste controle") + "\n\n" + Lang.T($"Je staat op het punt om te wissen: {what}.") + "\n\n" +
+                          Lang.T("Wil je de foutcodes eerst opslaan? Ze komen dan als tekstbestand op deze computer en bij de auto in 'Mijn auto's'.") +
+                          "\n\n" + Lang.T("Dit kan niet ongedaan worden gemaakt.");
+            if (Msg.Suppress)
+            {
+                // Tests: nooit een venster; antwoord uit de testwachtrij (Yes = opslaan en wissen, No = alleen wissen).
+                lock (Msg.Suppressed) Msg.Suppressed.Add("[" + Lang.T("Laatste controle") + "] " + text);
+                var a = Msg.TestAnswers.Count > 0 ? Msg.TestAnswers.Dequeue() : DialogResult.Cancel;
+                return a == DialogResult.Yes ? WipeChoice.SaveAndWipe : a == DialogResult.No ? WipeChoice.WipeOnly : WipeChoice.Cancel;
+            }
+            using (var f = new Form
+            {
+                Text = Lang.T("Laatste controle"), FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent,
+                MinimizeBox = false, MaximizeBox = false, ShowInTaskbar = false, Font = Font, ClientSize = new Size(S(520), S(230))
+            })
+            {
+                var icon = new PictureBox { Image = SystemIcons.Warning.ToBitmap(), Left = S(16), Top = S(16), Width = S(32), Height = S(32), SizeMode = PictureBoxSizeMode.Zoom };
+                var lbl = new Label { Text = text, Left = S(60), Top = S(14), Width = S(444), Height = S(150) };
+                var btnSave = new Button { Text = Lang.T("Opslaan en wissen"), DialogResult = DialogResult.Yes, Left = S(60), Top = S(180), Width = S(150), Height = S(32) };
+                var btnWipe = new Button { Text = Lang.T("Alleen wissen"), DialogResult = DialogResult.No, Left = S(220), Top = S(180), Width = S(130), Height = S(32), ForeColor = Color.Firebrick };
+                var btnCancel = new Button { Text = Lang.T("Annuleren"), DialogResult = DialogResult.Cancel, Left = S(374), Top = S(180), Width = S(130), Height = S(32) };
+                f.Controls.AddRange(new Control[] { icon, lbl, btnSave, btnWipe, btnCancel });
+                f.CancelButton = btnCancel;
+                f.AcceptButton = btnCancel;     // Enter = annuleren
+                f.ActiveControl = btnCancel;
+                var r = f.ShowDialog(this);
+                return r == DialogResult.Yes ? WipeChoice.SaveAndWipe : r == DialogResult.No ? WipeChoice.WipeOnly : WipeChoice.Cancel;
+            }
+        }
+
+        private static List<SavedFault> EngineFaults(IEnumerable<DtcEntry> list)
+            => list.Select(d => new SavedFault { Date = DateTime.Now, Source = "Motor", Code = d.Code, Status = d.Kind, Description = d.Description }).ToList();
+
+        private static List<SavedFault> ModuleFaults(IEnumerable<EcuModule> mods)
+            => mods.SelectMany(m => m.Dtcs.Select(d => new SavedFault { Date = DateTime.Now, Source = "Alle modules", Module = m.Label, Code = d.Code, Status = d.Status, Description = d.Description })).ToList();
+
+        private static List<SavedFault> Ds2Faults(IEnumerable<Ds2Module> mods)
+            => mods.Where(m => m.HasFaults == true)
+                   .Select(m => new SavedFault { Date = DateTime.Now, Source = "BMW DS2", Module = m.Label, Code = "DS2", Status = "fouten", Description = m.Faults }).ToList();
+
+        /// <summary>
+        /// Slaat foutcodes op als tekstbestand en bij de auto (geschiedenis). Geeft false als opslaan mislukt;
+        /// dan wordt er ook niet gewist.
+        /// </summary>
+        private async Task<bool> SaveFaultsBeforeWipeAsync(string what, List<SavedFault> faults)
+        {
+            try
+            {
+                double? km = await ReadOdometerAsync();
+                string adapter = elm?.AdapterVersion ?? (ds2 != null ? "K+DCAN/KKL (DS2)" : null);
+                string file = Garage.ArchiveFaults(currentVehicle, what, faults, km, adapter);
+                if (currentVehicle != null)
+                    await RecordHistoryAsync(what, faults.Select(f => (string.IsNullOrEmpty(f.Module) ? "" : f.Module.Split(' ')[0] + ":") + f.Code));
+                Log($"Foutcodes opgeslagen vóór wissen: {file}");
+                SetStatus(Lang.T("Opgeslagen in: ") + file);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Msg.Show(this, "Opslaan is mislukt, daarom is er niets gewist:\n\n" + ex.Message, "Opslaan en wissen", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return false;
             }
         }
 
@@ -2897,6 +3130,7 @@ namespace OBD2Scanner
                 if (d.TryGetValue("baud", out var baud) && int.TryParse(baud, out int bi) && bi < cbBaud.Items.Count) cbBaud.SelectedIndex = bi;
                 if (d.TryGetValue("protocol", out var pr) && int.TryParse(pr, out int pi) && pi < cbProtocol.Items.Count) cbProtocol.SelectedIndex = pi;
                 if (d.TryGetValue("demo", out var demo)) chkDemo.Checked = demo == "1";
+                if (d.TryGetValue("alleenZoeken", out var az)) chkSearchOnly.Checked = az == "1";
                 if (d.TryGetValue("aansluiting", out var ak) && int.TryParse(ak, out int ki) && ki >= 0 && ki < cbKind.Items.Count) cbKind.SelectedIndex = ki;
                 if (d.TryGetValue("updateRepo", out var ur) && ur.Trim().Length > 0) txtUpdateRepo.Text = ur.Trim();
                 if (d.TryGetValue("updateAuto", out var ua)) chkUpdateAuto.Checked = ua == "1";
@@ -2918,6 +3152,7 @@ namespace OBD2Scanner
                     "demo=" + (chkDemo.Checked ? "1" : "0"),
                     "aansluiting=" + cbKind.SelectedIndex,
                     "wifi=" + wifiAddress,
+                    "alleenZoeken=" + (chkSearchOnly.Checked ? "1" : "0"),
                     "taal=" + chosenLanguage,
                     "updateRepo=" + txtUpdateRepo.Text.Trim(),
                     "updateAuto=" + (chkUpdateAuto.Checked ? "1" : "0"),

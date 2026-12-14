@@ -348,11 +348,14 @@ namespace OBD2Scanner
         /// </summary>
         public static bool Suppress { get; set; }
         public static System.Collections.Generic.List<string> Suppressed { get; } = new System.Collections.Generic.List<string>();
+        /// <summary>Alleen voor tests (met Suppress): antwoorden die opeenvolgende meldingen 'krijgen'. Leeg = Cancel/No/OK.</summary>
+        public static System.Collections.Generic.Queue<DialogResult> TestAnswers { get; } = new System.Collections.Generic.Queue<DialogResult>();
 
         private static DialogResult Do(Func<DialogResult> show, string text, string caption, MessageBoxButtons b)
         {
             if (!Suppress) return show();
             lock (Suppressed) Suppressed.Add($"[{caption}] {text}");
+            if (TestAnswers.Count > 0 && b != MessageBoxButtons.OK) return TestAnswers.Dequeue();
             return b == MessageBoxButtons.OK ? DialogResult.OK : b == MessageBoxButtons.YesNo ? DialogResult.No : DialogResult.Cancel;
         }
 
