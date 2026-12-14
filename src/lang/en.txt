@@ -1270,3 +1270,25 @@ De wifi-verbinding met de adapter is verbroken.	The Wi-Fi connection to the adap
 • Wifi-adapter: verbind de laptop eerst met het wifi-netwerk van de adapter (bv. 'WiFi_OBDII' of 'V-LINK'); het adres is meestal 192.168.0.10:35000.	• Wi-Fi adapter: connect the laptop to the adapter's Wi-Fi network first (e.g. 'WiFi_OBDII' or 'V-LINK'); the address is usually 192.168.0.10:35000.
 Een BMW DS2-kabel zit op een COM-poort (USB). Kies die poort of 'Automatisch zoeken'.	A BMW DS2 cable is on a COM port (USB). Choose that port or 'Search automatically'.
 Wifi {0}	Wi-Fi {0}
+# CAN ERROR herstellen, Mazda
+Adapter liep vast – herstarten ({0}/{1})...	Adapter got stuck – restarting ({0}/{1})...
+De adapter blijft vastlopen ('CAN ERROR'), ook na {0}× herstarten.	The adapter keeps getting stuck ('CAN ERROR'), even after {0} restarts.
+De adapter liep vast ('CAN ERROR') en de auto antwoordt ook na herstarten niet meer. Staat het contact nog aan?	The adapter got stuck ('CAN ERROR') and the car no longer answers, even after a restart. Is the ignition still on?
+{0} module(s) gevonden (adapter {1}× herstart na 'CAN ERROR')	{0} module(s) found (adapter restarted {1}× after 'CAN ERROR')
+Mazda (CAN, ±2008+)	Mazda (CAN, ±2008+)
+Mazda met CAN-diagnose. Mazda gebruikt grotendeels dezelfde adressen als Ford. Modulenamen zijn een indicatie; met 'Snel: alleen bekende adressen' worden alleen deze adressen gevraagd (rustiger voor goedkope adapters).	Mazda with CAN diagnostics. Mazda largely uses the same addresses as Ford. Module names are indicative; with 'Fast: known addresses only' only these addresses are queried (gentler on cheap adapters).
+Motor (PCM)	Engine (PCM)
+Automaat (TCM)	Automatic transmission (TCM)
+Remmen / stabiliteit (ABS/DSC)	Brakes / stability (ABS/DSC)
+Airbag (RCM)	Airbag (RCM)
+Instrumentenpaneel (IC)	Instrument cluster (IC)
+Carrosseriemodule (BCM)	Body control module (BCM)
+Stuurbekrachtiging (EPS)	Power steering (EPS)
+Klimaatregeling (HVAC)	Climate control (HVAC)
+
+# Meeluisteren, STN
+Probeer 'Snel: alleen bekende adressen' (minder vragen). Blijft het gebeuren, sla dan het Log op: daarin staat precies waar het misgaat.	Try 'Fast: known addresses only' (fewer requests). If it keeps happening, save the Log: it shows exactly where it goes wrong.
+Meeluisteren met het CAN-verkeer...	Listening to CAN traffic...
+{0} module(s) gevonden – {1} ID('s) met eigen verkeer overgeslagen	{0} module(s) found – {1} ID(s) with their own traffic skipped
+{0} module(s) gevonden (adapter {1}× herstart na 'CAN ERROR') – {2} ID('s) met eigen verkeer overgeslagen	{0} module(s) found (adapter restarted {1}× after 'CAN ERROR') – {2} ID(s) with their own traffic skipped
+{0} ({1}, ELM327-compatibel)	{0} ({1}, ELM327 compatible)

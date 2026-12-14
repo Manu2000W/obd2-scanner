@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -16,6 +16,11 @@ namespace OBD2Scanner
         bool IsOpen { get; }
         /// <summary>Stuurt een commando en geeft de ruwe tekst terug tot aan de '&gt;' prompt.</summary>
         string Exchange(string command, int timeoutMs);
+        /// <summary>
+        /// Start een doorlopend commando (bv. ATMA, alles meeluisteren), verzamelt de uitvoer gedurende
+        /// <paramref name="ms"/> ms, stopt het met een los teken en geeft de verzamelde tekst terug.
+        /// </summary>
+        string Monitor(string command, int ms);
     }
 
     /// <summary>
@@ -126,6 +131,35 @@ namespace OBD2Scanner
             throw new TimeoutException("Geen antwoord van de adapter binnen " + timeoutMs + " ms. Ontvangen: " + sb);
         }
 
+        public string Monitor(string command, int ms)
+        {
+            if (!port.IsOpen) throw new IOException("De seriële poort is gesloten.");
+            if (port.BytesToRead > 0) port.DiscardInBuffer();
+            port.Write(command + "\r");
+            var sb = new StringBuilder();
+            var buf = new byte[1024];
+            var sw = Stopwatch.StartNew();
+            while (sw.ElapsedMilliseconds < ms)
+            {
+                int n = port.BytesToRead;
+                if (n == 0) { Thread.Sleep(5); continue; }
+                n = port.Read(buf, 0, Math.Min(buf.Length, n));
+                for (int i = 0; i < n; i++) if (buf[i] != 0 && buf[i] != '>') sb.Append((char)buf[i]);
+            }
+            port.Write("\r");   // elk teken stopt het meeluisteren; daarna volgt "STOPPED" en de prompt
+            sw.Restart();
+            while (sw.ElapsedMilliseconds < 1500)
+            {
+                int n = port.BytesToRead;
+                if (n == 0) { Thread.Sleep(5); continue; }
+                n = port.Read(buf, 0, Math.Min(buf.Length, n));
+                bool prompt = false;
+                for (int i = 0; i < n; i++) { if (buf[i] == '>') prompt = true; else if (buf[i] != 0) sb.Append((char)buf[i]); }
+                if (prompt) break;
+            }
+            return sb.ToString();
+        }
+
         public void Dispose()
         {
             try { if (port.IsOpen) port.Close(); } catch { }
@@ -139,6 +173,10 @@ namespace OBD2Scanner
     public sealed class SimulatorLink : IObdLink
     {
         private bool open = true, echo = true, headers = false, spaces = true;
+        /// <summary>Alleen voor tests: na zoveel OBD-vragen 'CAN ERROR' tot ATZ (zoals sommige ELM327-klonen). 0 = uit.</summary>
+        public int StuckAfterRequests { get; set; }
+        private int obdRequests;
+        private bool stuck;
         private readonly List<string> stored = new List<string> { "P0133", "P0420" };
         private readonly List<string> pending = new List<string> { "P0171" };
         private readonly List<string> permanent = new List<string> { "P0420" };
@@ -156,12 +194,29 @@ namespace OBD2Scanner
         public bool IsOpen => open;
         public void Dispose() => open = false;
 
+        /// <summary>Alleen voor tests: frames die de simulator bij ATMA 'op de bus ziet' (regels als "7A5 02 01 02").</summary>
+        public string MonitorTraffic { get; set; } = "";
+
+        public string Monitor(string command, int ms)
+        {
+            if (!open) throw new IOException("Simulator gesloten.");
+            Thread.Sleep(Math.Min(ms, 200));
+            return MonitorTraffic + "\rSTOPPED\r\r";
+        }
+
         public string Exchange(string command, int timeoutMs)
         {
             if (!open) throw new IOException("Simulator gesloten.");
             Thread.Sleep(20 + rnd.Next(25));
             string c = command.Replace(" ", "").ToUpperInvariant();
-            string resp = c.StartsWith("AT") ? HandleAt(c) : HandleObd(c);
+            string resp;
+            if (c.StartsWith("AT")) resp = HandleAt(c);
+            else
+            {
+                // Testhulp: nabootsen van een adapter die na een aantal vragen vastloopt (bus-off) tot ATZ.
+                if (StuckAfterRequests > 0 && ++obdRequests >= StuckAfterRequests) stuck = true;
+                resp = stuck ? "CAN ERROR" : HandleObd(c);
+            }
             return (echo ? command + "\r" : "") + resp + "\r\r";
         }
 
@@ -257,7 +312,7 @@ namespace OBD2Scanner
             switch (c)
             {
                 case "ATD": echo = true; headers = false; header = 0x7DF; cea = null; return "OK";
-                case "ATZ": echo = true; headers = false; spaces = true; header = 0x7DF; cea = null; return "\rELM327 v1.5 (demo)";
+                case "ATZ": echo = true; headers = false; spaces = true; header = 0x7DF; cea = null; stuck = false; obdRequests = 0; return "\rELM327 v1.5 (demo)";
                 case "ATI": return "ELM327 v1.5 (demo)";
                 case "AT@1": return "OBDII to RS232 Interpreter (demo)";
                 case "ATE0": echo = false; return "OK";

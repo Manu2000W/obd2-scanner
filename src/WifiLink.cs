@@ -133,6 +133,35 @@ namespace OBD2Scanner
             throw new TimeoutException("Geen antwoord van de adapter binnen " + timeoutMs + " ms. Ontvangen: " + sb);
         }
 
+        public string Monitor(string command, int ms)
+        {
+            if (!client.Connected) throw new IOException("De wifi-verbinding met de adapter is verbroken.");
+            Drain();
+            Write(command + "\r");
+            var sb = new StringBuilder();
+            var buf = new byte[1024];
+            var sw = Stopwatch.StartNew();
+            while (sw.ElapsedMilliseconds < ms)
+            {
+                int n = client.Available;
+                if (n == 0) { Thread.Sleep(5); continue; }
+                n = stream.Read(buf, 0, Math.Min(buf.Length, n));
+                for (int i = 0; i < n; i++) if (buf[i] != 0 && buf[i] != '>') sb.Append((char)buf[i]);
+            }
+            Write("\r");   // stopt het meeluisteren
+            sw.Restart();
+            while (sw.ElapsedMilliseconds < 1500)
+            {
+                int n = client.Available;
+                if (n == 0) { Thread.Sleep(5); continue; }
+                n = stream.Read(buf, 0, Math.Min(buf.Length, n));
+                bool prompt = false;
+                for (int i = 0; i < n; i++) { if (buf[i] == '>') prompt = true; else if (buf[i] != 0) sb.Append((char)buf[i]); }
+                if (prompt) break;
+            }
+            return sb.ToString();
+        }
+
         public void Dispose()
         {
             try { stream.Dispose(); } catch { }

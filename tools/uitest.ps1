@@ -51,7 +51,7 @@ $tabs.SelectedTab = (F 'pageModules'); Pump 300
 Wait (M 'ScanModulesAsync') 120000; Pump 300
 "Module-rijen: " + (F 'lvModules').Items.Count + "  " + (F 'lblModProgress').Text
 Shot "6-alle-modules.png"
-$cbp = F 'cbProfile'; $cbp.SelectedIndex = 2; (F 'chkQuickScan').Checked = $true; Pump 200
+$cbp = F 'cbProfile'; for ($pi = 0; $pi -lt $cbp.Items.Count; $pi++) { if ($cbp.Items[$pi].Name -like 'BMW*') { $cbp.SelectedIndex = $pi } }; (F 'chkQuickScan').Checked = $true; Pump 200
 Wait (M 'ScanModulesAsync') 120000; Pump 300
 "BMW-rijen: " + (F 'lvModules').Items.Count + "  " + (F 'lblModProgress').Text
 Shot "6b-alle-modules-bmw.png"

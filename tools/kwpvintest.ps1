@@ -1,4 +1,4 @@
-﻿param([string]$Exe = "$PSScriptRoot\..\src\bin\Release\OBD2Scanner.exe")
+param([string]$Exe = "$PSScriptRoot\..\src\bin\Release\OBD2Scanner.exe")
 # Test VIN uit de motorcomputer bij KWP2000 over de K-line (ISO 14230), met een nagebootste auto.
 # Scenario A: motor antwoordt alleen fysiek (ATSH8110F1). B: functioneel. C: kent 1A90 niet. D: ISO 9141 (mag niet vragen).
 $tmpDir = Join-Path $PSScriptRoot "..\_testshots"; New-Item -ItemType Directory -Force $tmpDir | Out-Null
@@ -13,6 +13,7 @@ public class FakeKwpCar : OBD2Scanner.IObdLink {
     public string Description { get { return "nep-KWP"; } }
     public bool IsOpen { get { return true; } }
     public void Dispose() { }
+    public string Monitor(string command, int ms) { return "STOPPED"; }
     static string Hex(IEnumerable<byte> b) { return string.Join(" ", b.Select(x => x.ToString("X2"))); }
     public string Exchange(string c, int t) {
         c = c.Replace(" ", "").ToUpperInvariant(); Sent.Add(c);

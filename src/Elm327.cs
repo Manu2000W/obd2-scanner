@@ -119,6 +119,29 @@ namespace OBD2Scanner
         public event Action<Exception> ConnectionLost;
 
         public string AdapterVersion { get; private set; } = "";
+        /// <summary>Adapter met STN-chip (OBDLink e.d.), herkend aan het antwoord op STI.</summary>
+        public bool IsStn { get; private set; }
+        public string StnVersion { get; private set; }
+        public string StnDevice { get; private set; }
+
+        /// <summary>
+        /// Luistert <paramref name="ms"/> ms mee met al het verkeer dat de huidige filters doorlaten (ATMA) en geeft de
+        /// ruwe regels terug. Alleen lezen: er wordt niets verzonden op de bus.
+        /// </summary>
+        public async Task<string> MonitorAsync(int ms)
+        {
+            await gate.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                Traffic?.Invoke(true, $"ATMA  (meeluisteren, {ms} ms)");
+                string r = await Task.Run(() => link.Monitor("ATMA", ms)).ConfigureAwait(false);
+                r = Clean("ATMA", r);
+                Traffic?.Invoke(false, r);
+                return r;
+            }
+            catch (TimeoutException) { return ""; }
+            finally { gate.Release(); }
+        }
         public string ProtocolName { get; private set; } = "";
         public string ProtocolNumber { get; private set; } = "";
         public string LinkDescription => link.Description;
@@ -241,6 +264,18 @@ namespace OBD2Scanner
             AdapterVersion = string.IsNullOrWhiteSpace(ver) ? z : ver;
             if (AdapterVersion.Contains("\n")) AdapterVersion = AdapterVersion.Split('\n').Last().Trim();
 
+            // STN-chip (OBDLink e.d.)? Die meldt zich bij ATI als 'ELM327 v1.4b'; STI/STDI geven de echte chip en het apparaat.
+            // Een gewone ELM327 of kloon antwoordt '?', dat is geen probleem.
+            string sti = (await SendAsync("STI", 1500)).Trim();
+            if (sti.StartsWith("STN", StringComparison.OrdinalIgnoreCase))
+            {
+                IsStn = true;
+                StnVersion = sti.Split('\n').First().Trim();
+                string stdi = (await SendAsync("STDI", 1500)).Trim();
+                StnDevice = stdi.Contains("?") || stdi.Length == 0 ? null : stdi.Split('\n').First().Trim();
+                AdapterVersion = (StnDevice ?? "STN-adapter") + " (" + StnVersion + ", ELM327-compatibel)";
+            }
+
             bool auto = string.IsNullOrEmpty(protocol) || protocol == "0";
             if (auto && !string.IsNullOrEmpty(hint) && hint != "0")
             {
@@ -271,12 +306,38 @@ namespace OBD2Scanner
         /// </summary>
         public async Task RestoreSessionAsync()
         {
+            string r = await RestoreCoreAsync(false);
+            // Adapter vastgelopen ('CAN ERROR', o.a. ELM327-klonen)? Eén keer herstarten, anders blijft de verbinding onbruikbaar.
+            if (r.ToUpperInvariant().Contains("CAN ERROR")) await RestoreCoreAsync(true);
+        }
+
+        private async Task<string> RestoreCoreAsync(bool reset)
+        {
+            if (reset)
+            {
+                Traffic?.Invoke(true, "(adapter vastgelopen – herstarten)");
+                await SendAsync("ATPC", 1500);   // protocol sluiten (CAN-controller uit de foutstatus)
+                await SendAsync("ATZ", 5000);
+                await Task.Delay(500);
+                if (IsStn) await SendAsync("STI", 1500);   // na ATZ is een STN-adapter weer gewoon klaar; alleen ter controle in het log
+            }
             await SendAsync("ATD", 3000);
             await Task.Delay(100);
             foreach (var cmd in new[] { "ATE0", "ATL0", "ATS1", "ATH0", "ATAT1" })
                 await SendAsync(cmd, 1500);
             if (ProtocolNumber.Length > 0) await SendAsync("ATTP" + ProtocolNumber, 1500);
-            await SendAsync("0100", 10000);
+            return await SendAsync("0100", 10000);
+        }
+
+        /// <summary>
+        /// Herstart de adapter (ATZ) en zet de verbinding met de auto opnieuw op. Voor als een adapter
+        /// vastloopt in 'CAN ERROR'. Geeft true als de auto daarna weer antwoordt.
+        /// </summary>
+        public async Task<bool> ResetAdapterAsync()
+        {
+            await RestoreCoreAsync(true);
+            var r = await QueryAsync("0100", 10000);
+            return r.FirstPayload(0x41, 0x00) != null;
         }
 
         /// <summary>KWP2000 over de K-line (ISO 14230-4, protocol 4 of 5)?</summary>

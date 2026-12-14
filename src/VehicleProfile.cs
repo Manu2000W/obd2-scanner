@@ -90,6 +90,22 @@ namespace OBD2Scanner
             },
             new VehicleProfile
             {
+                Name = "Mazda (CAN, ±2008+)",
+                Description = "Mazda met CAN-diagnose. Mazda gebruikt grotendeels dezelfde adressen als Ford. Modulenamen zijn een indicatie; " +
+                              "met 'Snel: alleen bekende adressen' worden alleen deze adressen gevraagd (rustiger voor goedkope adapters).",
+                VinPrefixes = new List<string> { "JMZ", "JM1", "JM3", "JM7", "3MZ", "3MD", "3MV", "MM0", "MM7", "MM8", "1YV", "4F2", "4F4" },
+                Modules = new Dictionary<int, string>
+                {
+                    [0x7E0] = "Motor (PCM)", [0x7E1] = "Automaat (TCM)", [0x760] = "Remmen / stabiliteit (ABS/DSC)",
+                    [0x737] = "Airbag (RCM)", [0x720] = "Instrumentenpaneel (IC)", [0x726] = "Carrosseriemodule (BCM)",
+                    [0x730] = "Stuurbekrachtiging (EPS)", [0x733] = "Klimaatregeling (HVAC)",
+                    // In de praktijk (Mazda 3, 2014) antwoorden ook deze; naam nog onbekend – geef ze zelf een naam.
+                    [0x731] = "Onbekende module", [0x734] = "Onbekende module", [0x736] = "Onbekende module", [0x784] = "Onbekende module",
+                },
+                Dids = StandardDids(),
+            },
+            new VehicleProfile
+            {
                 Name = "BMW / Mini (D-CAN, ±2007–2017)",
                 Description = "BMW E-serie vanaf 2007, F-serie en Mini R5x/F5x. Modules via gateway 6F1 met extended addressing. " +
                               "Vereist een adapter die ATCEA ondersteunt (OBDLink, vLinker).",

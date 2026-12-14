@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -51,6 +51,31 @@ namespace OBD2Scanner
 
         public bool Supported => elm.ProtocolNumber == "6" || elm.ProtocolNumber == "8";
 
+        /// <summary>
+        /// Maximaal aantal keer dat de adapter tijdens één zoek- of leesronde herstart wordt na 'CAN ERROR'.
+        /// Daarnaast stopt het zoeken als de adapter twee keer achter elkaar op hetzelfde adres vastloopt (geen vooruitgang).
+        /// </summary>
+        public const int MaxRecoveries = 15;
+        /// <summary>Hoe vaak de adapter tijdens deze scanner-sessie herstart is.</summary>
+        public int Recovered { get; private set; }
+        /// <summary>CAN-ID's (700–7FF) waarop tijdens het meeluisteren al normaal verkeer was; die worden niet gescand.</summary>
+        public HashSet<int> BusyIds { get; private set; } = new HashSet<int>();
+        public int SkippedBusy { get; private set; }
+
+        /// <summary>Haalt uit ATMA-uitvoer (headers aan) de 11-bit ID's in het bereik 700–7FF.</summary>
+        public static HashSet<int> ParseBusyIds(string monitor)
+        {
+            var set = new HashSet<int>();
+            foreach (var line in (monitor ?? "").Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var t = line.Trim().Split(' ');
+                if (t.Length < 2 || t[0].Length != 3) continue;
+                if (int.TryParse(t[0], System.Globalization.NumberStyles.HexNumber, null, out int id) && id >= 0x700 && id <= 0x7FF)
+                    set.Add(id);
+            }
+            return set;
+        }
+
         // ------------------------------------------------------------------
         //  Zoeken
         // ------------------------------------------------------------------
@@ -64,23 +89,30 @@ namespace OBD2Scanner
             if (Profile.IsBmw) addrs.RemoveAll(a => a == 0xF1 || a == 0xDF || (a >= 0xE0 && a <= 0xEF) || a > 0xFF);
             else addrs.RemoveAll(a => a == 0x7DF || (a >= 0x7E8 && a <= 0x7EF));
 
-            int canErrors = 0;
+            var setup = Profile.IsBmw
+                ? new[] { "ATH1", "ATAT0", "ATST19", "ATSH6F1", "ATCF600", "ATCM700" }
+                : new[] { "ATH1", "ATAT0", "ATST19", "ATCF700", "ATCM700" };
+            int recoveries = 0, lastRecoveryAt = -1;
             try
             {
+                foreach (var cmd in setup) await elm.SendAsync(cmd, 1500);
+                if (!Profile.IsBmw)
+                {
+                    // Eerst ~1,5 s meeluisteren (alleen lezen): ID's die al normaal verkeer hebben overslaan, anders
+                    // botst ons verzoek met dat verkeer en loopt de foutteller van de adapter op (bus-off, 'CAN ERROR').
+                    progress?.Report((0, addrs.Count, "Meeluisteren met het CAN-verkeer..."));
+                    BusyIds = ParseBusyIds(await elm.MonitorAsync(1500));
+                    int before = addrs.Count;
+                    addrs.RemoveAll(a => BusyIds.Contains(a));
+                    if (addrs.Count < before) SkippedBusy = before - addrs.Count;
+                }
                 if (Profile.IsBmw)
                 {
-                    foreach (var cmd in new[] { "ATH1", "ATAT0", "ATST19", "ATSH6F1", "ATCF600", "ATCM700" })
-                        await elm.SendAsync(cmd, 1500);
                     string test = await elm.SendAsync("ATCEA" + addrs.FirstOrDefault().ToString("X2"), 1500);
                     if (test.Contains("?"))
                         throw new InvalidOperationException(
                             "Deze adapter ondersteunt geen 'extended addressing' (ATCEA). Dat is nodig voor BMW/Mini.\n\n" +
                             "Gebruik een OBDLink (SX/MX+/EX) of vLinker; goedkope ELM327-klonen kunnen dit meestal niet.");
-                }
-                else
-                {
-                    foreach (var cmd in new[] { "ATH1", "ATAT0", "ATST19", "ATCF700", "ATCM700" })
-                        await elm.SendAsync(cmd, 1500);
                 }
 
                 for (int i = 0; i < addrs.Count; i++)
@@ -91,13 +123,37 @@ namespace OBD2Scanner
                     progress?.Report((i, addrs.Count, $"Adres {aText} ({found.Count} gevonden)"));
 
                     await elm.SendAsync(Profile.IsBmw ? $"ATCEA{a:X2}" : $"ATSH{a:X3}", 1500);
+                    await Task.Delay(30, ct);   // korte rust: sommige adapters/auto's raken in de fout bij te snel achter elkaar vragen
+                    bool retryAddress = false;
                     // BMW: sommige modules (o.a. JBBF, KOMBI, CIC bij de E9x) negeren TesterPresent 3E00 en antwoorden
                     // alleen op 3E01; andere (o.a. EGS) juist alleen op 3E00. Daarom 3E01 als tweede poging.
                     foreach (string probe in Profile.IsBmw ? new[] { "3E00", "3E01" } : new[] { "3E00" })
                     {
                         string raw = await elm.SendAsync(probe, 1500);
-                        if (raw.ToUpperInvariant().Contains("CAN ERROR") && ++canErrors >= 5)
-                            throw new InvalidOperationException("De adapter meldt herhaaldelijk 'CAN ERROR'. Staat het contact aan en is dit een CAN-auto?");
+                        if (raw.ToUpperInvariant().Contains("CAN ERROR"))
+                        {
+                            // Eén losse CAN ERROR komt voor; blijft het, dan is de adapter vastgelopen (bus-off; gezien bij een Mazda 3 met OBDLink EX):
+                            // adapter herstarten en bij dit adres verder.
+                            await Task.Delay(150, ct);
+                            raw = await elm.SendAsync(probe, 1500);
+                            if (raw.ToUpperInvariant().Contains("CAN ERROR"))
+                            {
+                                bool noProgress = i == lastRecoveryAt;
+                                lastRecoveryAt = i;
+                                if (++recoveries > MaxRecoveries || noProgress)
+                                    throw new InvalidOperationException(
+                                        $"De adapter blijft vastlopen ('CAN ERROR'), ook na {recoveries - 1}× herstarten.\n\n" +
+                                        "Probeer 'Snel: alleen bekende adressen' (minder vragen). Blijft het gebeuren, sla dan het Log op: " +
+                                        "daarin staat precies waar het misgaat.");
+                                progress?.Report((i, addrs.Count, $"Adapter liep vast – herstarten ({recoveries}/{MaxRecoveries})..."));
+                                if (!await elm.ResetAdapterAsync())
+                                    throw new InvalidOperationException("De adapter liep vast ('CAN ERROR') en de auto antwoordt ook na herstarten niet meer. Staat het contact nog aan?");
+                                foreach (var cmd in setup) await elm.SendAsync(cmd, 1500);
+                                Recovered++;
+                                retryAddress = true;
+                                break;
+                            }
+                        }
 
                         foreach (var (respId, payload) in ParseHeaderLines(raw))
                         {
@@ -116,8 +172,11 @@ namespace OBD2Scanner
                         }
                         if (found.ContainsKey(a)) break;
                     }
+                    if (retryAddress) i--;   // na herstarten hetzelfde adres opnieuw
                 }
-                progress?.Report((addrs.Count, addrs.Count, $"{found.Count} module(s) gevonden"));
+                progress?.Report((addrs.Count, addrs.Count, $"{found.Count} module(s) gevonden" +
+                    (Recovered > 0 ? $" (adapter {Recovered}× herstart na 'CAN ERROR')" : "") +
+                    (SkippedBusy > 0 ? $" – {SkippedBusy} ID('s) met eigen verkeer overgeslagen" : "")));
             }
             finally
             {
@@ -183,6 +242,7 @@ namespace OBD2Scanner
         public async Task ReadDtcsAsync(IEnumerable<EcuModule> modules, IProgress<(int Done, int Total, string Text)> progress, CancellationToken ct)
         {
             var list = modules.ToList();
+            int readRecoveries = 0;
             try
             {
                 for (int i = 0; i < list.Count; i++)
@@ -191,6 +251,20 @@ namespace OBD2Scanner
                     progress?.Report((i, list.Count, "Foutcodes lezen: " + list[i].Label));
                     await SelectAsync(list[i]);
                     await ReadOneAsync(list[i]);
+
+                    // Adapter vastgelopen ('CAN ERROR')? Herstarten en deze module nog één keer lezen.
+                    if ((list[i].Error ?? "").ToUpperInvariant().Contains("CAN ERROR") && readRecoveries < MaxRecoveries)
+                    {
+                        readRecoveries++;
+                        progress?.Report((i, list.Count, $"Adapter liep vast – herstarten ({readRecoveries}/{MaxRecoveries})..."));
+                        if (!await elm.ResetAdapterAsync()) break;
+                        Recovered++;
+                        string method = list[i].Method;
+                        list[i].Method = null;           // methode opnieuw bepalen
+                        await SelectAsync(list[i]);
+                        await ReadOneAsync(list[i]);
+                        if (list[i].Method == null) list[i].Method = method;
+                    }
                 }
                 progress?.Report((list.Count, list.Count, "Gereed"));
             }
