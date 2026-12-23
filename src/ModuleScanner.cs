@@ -37,9 +37,12 @@ namespace OBD2Scanner
         public string Bus { get; set; }
         /// <summary>29-bit CAN (ISO 15765-4 normal fixed): verzoek 18 DA xx F1, antwoord 18 DA F1 xx; Address = xx.</summary>
         public bool Can29 { get; set; }
-        public string AddressText => Extended || Tp20 || Can29 ? Address.ToString("X2") : Address.ToString("X3");
+        /// <summary>Oudere VW/Audi via KKL-kabel (KWP1281); Address = VAG-adres (bv. 01 = motor), Baud = gebruikte baudrate.</summary>
+        public bool Kwp1281 { get; set; }
+        public int Baud { get; set; }
+        public string AddressText => Extended || Tp20 || Can29 || Kwp1281 ? Address.ToString("X2") : Address.ToString("X3");
         public string Label => $"{AddressText}  {Name}";
-        public string Route => Can29 ? $"29-bit 18DA{Address:X2}F1 → 18DAF1{Address:X2}" : Tp20 ? $"TP2.0 {Address:X2}" : Bus == "MS" ? $"MS-CAN {RequestId:X3} → {ResponseId:X3}" : Extended ? $"{RequestId:X3}/{Address:X2} → {ResponseId:X3}" : $"{RequestId:X3} → {ResponseId:X3}";
+        public string Route => Kwp1281 ? $"K-line {Address:X2}" : Can29 ? $"29-bit 18DA{Address:X2}F1 → 18DAF1{Address:X2}" : Tp20 ? $"TP2.0 {Address:X2}" : Bus == "MS" ? $"MS-CAN {RequestId:X3} → {ResponseId:X3}" : Extended ? $"{RequestId:X3}/{Address:X2} → {ResponseId:X3}" : $"{RequestId:X3} → {ResponseId:X3}";
     }
 
     /// <summary>

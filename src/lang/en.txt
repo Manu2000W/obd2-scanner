@@ -1430,3 +1430,22 @@ Fiat, Alfa Romeo, Lancia, Jeep en Chrysler (FCA). Eerst de gewone 11-bit adresse
 29-bit zoeken gestopt bij adres {0}: de adapter meldt CAN ERROR.	29-bit search stopped at address {0}: the adapter reports CAN ERROR.
 Carrosseriemodule (BCM/BSI)	Body control module (BCM/BSI)
 Airbag (ORC)	Airbag (ORC)
+# ---------- KKL als verbinding ----------
+VW/Audi KKL-kabel (±1995–2004)	VW/Audi KKL cable (±1995–2004)
+Automatisch: de app zoekt zelf een OBD-2-adapter, een BMW DS2-kabel of een VW/Audi KKL-kabel met een antwoordende auto.	Automatic: the app looks for an OBD-2 adapter, a BMW DS2 cable or a VW/Audi KKL cable with a responding car.
+VW/Audi KKL-kabel zoeken op {0} (motor en instrumentenpaneel)...	Looking for a VW/Audi KKL cable on {0} (engine and instrument cluster)...
+Geen KKL-kabel met een antwoordende VW/Audi gevonden.	No KKL cable with a responding VW/Audi found.
+Een KKL-kabel zit op een COM-poort (USB). Kies die poort of 'Automatisch zoeken'.	A KKL cable is on a COM port (USB). Choose that port or 'Search automatically'.
+Geen OBD-2-adapter, geen BMW DS2-kabel en geen VW/Audi KKL-kabel met een antwoordende auto gevonden.	No OBD-2 adapter, BMW DS2 cable or VW/Audi KKL cable with a responding car found.
+Tips voor oudere VW/Audi/Seat/Skoda (±1995–2004):	Tips for older VW/Audi/Seat/Skoda (±1995–2004):
+• Gebruik een KKL-kabel (USB, FTDI) of een K+DCAN-kabel met de schakelaar op K-line.	• Use a KKL cable (USB, FTDI) or a K+DCAN cable with the switch on K-line.
+• Contact aan. Een ELM327 of OBDLink werkt hiervoor niet.	• Ignition on. An ELM327 or OBDLink does not work for this.
+Adapter: demo (KWP1281)	Adapter: demo (KWP1281)
+Adapter: KKL-kabel	Adapter: KKL cable
+Protocol: VW KWP1281 (K-line)	Protocol: VW KWP1281 (K-line)
+VAG KWP1281 (geen OBD-2-diagnose via deze kabel)	VAG KWP1281 (no OBD-2 diagnostics via this cable)
+KWP1281 (K-line, 10400/9600 baud)	KWP1281 (K-line, 10400/9600 baud)
+KKL-kabel	KKL cable
+Readiness bestaat niet via KWP1281. Hier staan de modules met hun status; details en wissen in 'Alle modules'.	Readiness does not exist via KWP1281. The modules and their status are shown here; details and clearing in 'All modules'.
+VW/Audi (KWP1281): de foutcodes staan per module in 'Alle modules'	VW/Audi (KWP1281): the fault codes are listed per module in 'All modules'
+(niet via KWP1281 – vul het in met 'VIN decoderen…')	(not via KWP1281 – enter it with 'Decode VIN…')

@@ -1,4 +1,4 @@
-# GUI-test: opent het hoofdvenster in demo-modus, doorloopt de tabbladen en maakt schermafbeeldingen.
+﻿# GUI-test: opent het hoofdvenster in demo-modus, doorloopt de tabbladen en maakt schermafbeeldingen.
 # Gebruik: powershell -STA -ExecutionPolicy Bypass -File tools\uitest.ps1
 param([string]$OutDir = "$PSScriptRoot\..\screenshots", [string]$Taal = "nl")
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -27,6 +27,7 @@ $testGarage = Join-Path $env:TEMP "obd2-uitest-garage.json"; Remove-Item $testGa
 $form.GetType().GetField("garage", $BF).SetValue($form, (New-Object OBD2Scanner.Garage $testGarage))
 (F 'chkUpdateAuto').Checked = $false
 $form.Show(); Pump 500
+(F 'cbKind').SelectedIndex = 1   # OBD-2, ongeacht wat de gebruiker zelf laatst koos
 (F 'chkDemo').Checked = $true
 Wait (M 'ConnectAsync'); Pump 500
 "Status: " + (F 'stState').Text

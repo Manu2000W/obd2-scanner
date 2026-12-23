@@ -21,17 +21,19 @@ namespace OBD2Scanner
         public string Bus { get; set; }
         public string SystemName { get; set; }
         public bool Can29 { get; set; }
+        public bool Kwp1281 { get; set; }
+        public int Baud { get; set; }
 
         public static GarageModule From(EcuModule m) => new GarageModule
         {
             Address = m.Address, Extended = m.Extended, RequestId = m.RequestId, ResponseId = m.ResponseId, Name = m.Name, Method = m.Method,
-            Tp20 = m.Tp20, Bus = m.Bus, SystemName = m.SystemName, Can29 = m.Can29
+            Tp20 = m.Tp20, Bus = m.Bus, SystemName = m.SystemName, Can29 = m.Can29, Kwp1281 = m.Kwp1281, Baud = m.Baud
         };
 
         public EcuModule ToModule() => new EcuModule
         {
             Address = Address, Extended = Extended, RequestId = RequestId, ResponseId = ResponseId, Name = Name, Method = Method,
-            Tp20 = Tp20 || Method == "TP2.0", Bus = Bus, SystemName = SystemName, Can29 = Can29
+            Tp20 = Tp20 || Method == "TP2.0", Bus = Bus, SystemName = SystemName, Can29 = Can29, Kwp1281 = Kwp1281, Baud = Baud
         };
     }
 

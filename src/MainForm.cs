@@ -186,10 +186,10 @@ namespace OBD2Scanner
             // --- Bovenbalk: verbinding ---
             var top = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(S(6)), WrapContents = true, BackColor = Color.FromArgb(242, 245, 250) };
             cbKind = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = S(250) };
-            cbKind.Items.AddRange(new object[] { "Automatisch", "OBD-2-adapter (ELM327, vLinker, OBDLink)", "BMW DS2-kabel (K+DCAN/KKL)" });
+            cbKind.Items.AddRange(new object[] { "Automatisch", "OBD-2-adapter (ELM327, vLinker, OBDLink)", "BMW DS2-kabel (K+DCAN/KKL)", "VW/Audi KKL-kabel (±1995–2004)" });
             cbKind.SelectedIndex = 0;
             cbKind.SelectedIndexChanged += (s, e) => UpdateConnectionUi();
-            new ToolTip().SetToolTip(cbKind, Lang.T("Automatisch: de app zoekt zelf een OBD-2-adapter of een BMW DS2-kabel met een antwoordende auto."));
+            new ToolTip().SetToolTip(cbKind, Lang.T("Automatisch: de app zoekt zelf een OBD-2-adapter, een BMW DS2-kabel of een VW/Audi KKL-kabel met een antwoordende auto."));
             cbPort = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = S(300) };
             btnRefreshPorts = new Button { Text = "↻", Width = S(32), Height = S(25) };
             btnRefreshPorts.Click += (s, e) => RefreshPorts();
@@ -205,7 +205,7 @@ namespace OBD2Scanner
             chkDemo = new CheckBox { Text = "Demo (zonder auto)", AutoSize = true, Margin = new Padding(S(12), S(7), 0, 0) };
             chkDemo.CheckedChanged += (s, e) => UpdateConnectionUi();
             btnConnect = new Button { Text = "Verbinden", Width = S(130), Height = S(28), Font = new Font(Font, FontStyle.Bold), BackColor = Color.FromArgb(0, 120, 215), ForeColor = Color.White, FlatStyle = FlatStyle.Flat, Margin = new Padding(S(12), S(2), 0, 0) };
-            btnConnect.Click += async (s, e) => { if (obd != null || ds2 != null) await DisconnectAsync(); else await ConnectAsync(); };
+            btnConnect.Click += async (s, e) => { if (Connected) await DisconnectAsync(); else await ConnectAsync(); };
 
             cbLanguage = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = S(110), Margin = new Padding(S(3), S(4), 0, 0) };
             var langs = Lang.Available();
@@ -558,6 +558,7 @@ namespace OBD2Scanner
                 Msg.Show(this, "Klik eerst in de lijst op een regel van een module.", "Module-info", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
+            if (kkl != null) { ShowKklModuleInfo(m); return; }
             List<(string Name, string Value)> items = null;
             await RunModuleJobAsync(async (scanner, ct) => items = await scanner.ReadInfoAsync(m));
             if (items == null) return;
@@ -646,7 +647,7 @@ namespace OBD2Scanner
         private Task ScanModulesAsync() => ScanModulesCoreAsync(read: !chkSearchOnly.Checked);
 
         /// <summary>Modules zoeken; met <paramref name="read"/> ook meteen de foutcodes lezen.</summary>
-        private Task ScanModulesCoreAsync(bool read) => ds2 != null ? ScanDs2Async(read) : RunModuleJobAsync(async (scanner, ct) =>
+        private Task ScanModulesCoreAsync(bool read) => ds2 != null ? ScanDs2Async(read) : kkl != null ? ScanKklAsync() : RunModuleJobAsync(async (scanner, ct) =>
         {
             modules = await scanner.ScanAsync(chkQuickScan.Checked, ModProgress(), ct);
             foreach (var note in scanner.Notes) Log(note);
@@ -667,6 +668,7 @@ namespace OBD2Scanner
         private Task ReadModulesAsync()
         {
             if (ds2 != null) return ReadDs2FaultsAsync();
+            if (kkl != null) return ReadKklAsync();
             if (modules.Count == 0) return ScanModulesCoreAsync(read: true);   // nog niets gezocht: zoeken én lezen
             return RunModuleJobAsync(async (scanner, ct) =>
             {
@@ -717,6 +719,7 @@ namespace OBD2Scanner
             if (answer != DialogResult.Yes) return;
             var choice = ConfirmWipeFinal(Lang.T("de foutcodes van module") + " " + Lang.T(m.Label));
             if (choice == WipeChoice.Cancel) return;
+            if (kkl != null) { await ClearKklAsync(m, choice); return; }
 
             await RunModuleJobAsync(async (scanner, ct) =>
             {
@@ -788,7 +791,6 @@ namespace OBD2Scanner
             var inner = new TabControl { Dock = DockStyle.Fill, Padding = new Point(S(12), S(4)) };
             inner.TabPages.Add(pageToyota = BuildToyotaPage());
             inner.TabPages.Add(pageBmw = BuildBmwPage());
-            inner.TabPages.Add(pageKkl = BuildKklPage());
             page.Controls.Add(inner);
             return page;
         }
@@ -1094,7 +1096,7 @@ namespace OBD2Scanner
         private void UpdateModulesMode()
         {
             if (lvDs2 == null) return;
-            bool showDs2 = ds2 != null || (obd == null && ds2Modules.Count > 0 && modules.Count == 0);
+            bool showDs2 = ds2 != null || (obd == null && kkl == null && ds2Modules.Count > 0 && modules.Count == 0);
             lvDs2.Visible = showDs2;
             lvModules.Visible = !showDs2;
             profBar.Visible = profInfo.Visible = !showDs2;
@@ -1680,6 +1682,16 @@ namespace OBD2Scanner
                     return;
                 }
 
+                // --- Oudere VW/Audi/Seat/Skoda (KKL-kabel, KWP1281) ---
+                if (Kind == KindKkl)
+                {
+                    if (!chkDemo.Checked && !ports.Any(p => p.IsSerial && !p.IsBluetooth))
+                        throw new InvalidOperationException("Een KKL-kabel zit op een COM-poort (USB). Kies die poort of 'Automatisch zoeken'.");
+                    if (!await TryConnectKklAsync(ports, chkDemo.Checked))
+                        throw new IOException("Geen KKL-kabel met een antwoordende VW/Audi gevonden.\n\n" + KklNotFoundTips);
+                    return;
+                }
+
                 // --- OBD-2 (ELM327-compatibele adapter) ---
                 IObdLink link;
                 if (chkDemo.Checked) link = new SimulatorLink();
@@ -1708,14 +1720,20 @@ namespace OBD2Scanner
                                 await ConnectDs2Async(dp);
                                 return;
                             }
+                            // Ook geen BMW? Dan een oudere VW/Audi via KKL proberen.
+                            if (await TryConnectKklAsync(ports, false))
+                            {
+                                Log("Geen OBD-2-adapter of BMW gevonden, wel een VW/Audi via de KKL-kabel.");
+                                return;
+                            }
                         }
                         throw new IOException(
-                            (Kind == KindAuto ? "Geen OBD-2-adapter en ook geen BMW DS2-kabel met een antwoordende auto gevonden." : "Geen ELM327-adapter gevonden.") +
+                            (Kind == KindAuto ? "Geen OBD-2-adapter, geen BMW DS2-kabel en geen VW/Audi KKL-kabel met een antwoordende auto gevonden." : "Geen ELM327-adapter gevonden.") +
                             "\n\n" + string.Join("\n", errors) +
                             "\n\nTips:\n• OBD-2-adapter: aangesloten (USB) of gekoppeld (Bluetooth), en contact aan? Bij Bluetooth zijn er vaak twee poorten: probeer beide.\n" +
                             "• Laat de baudrate op 'Automatisch' staan.\n" +
                             "• Wifi-adapter: verbind de laptop eerst met het wifi-netwerk van de adapter (bv. 'WiFi_OBDII' of 'V-LINK'); het adres is meestal 192.168.0.10:35000.\n" +
-                            (Kind == KindAuto ? Ds2NotFoundTips : ""));
+                            (Kind == KindAuto ? Ds2NotFoundTips + "\n" + KklNotFoundTips : ""));
                     }
                     if (autoPort)
                     {
@@ -1771,6 +1789,7 @@ namespace OBD2Scanner
             elm?.Dispose();
             elm = null; obd = null;
             if (ds2 != null) { ds2.Dispose(); ds2 = null; }
+            if (kkl != null) { if (!kklDemo) kkl.Dispose(); kkl = null; }
             UpdateConnectionUi();
             SetStatus("Verbinding verbroken.");
             Log("Verbinding verbroken door gebruiker.");
@@ -1788,22 +1807,22 @@ namespace OBD2Scanner
 
         private void UpdateConnectionUi()
         {
-            bool obdC = obd != null, dsC = ds2 != null, c = obdC || dsC;
+            bool obdC = obd != null, dsC = ds2 != null, kC = kkl != null, c = obdC || dsC || kC;
             btnConnect.Text = c ? "Verbreken" : "Verbinden";
             btnConnect.BackColor = c ? Color.FromArgb(200, 60, 50) : Color.FromArgb(0, 120, 215);
             cbKind.Enabled = !c;
             cbPort.Enabled = !c && !chkDemo.Checked;
             btnRefreshPorts.Enabled = !c && !chkDemo.Checked;
-            cbBaud.Enabled = !c && !chkDemo.Checked && Kind != KindDs2;     // DS2 is altijd 9600 baud
-            cbProtocol.Enabled = !c && Kind != KindDs2;
+            cbBaud.Enabled = !c && !chkDemo.Checked && Kind != KindDs2 && Kind != KindKkl;     // DS2 en KKL: vaste baudrate
+            cbProtocol.Enabled = !c && Kind != KindDs2 && Kind != KindKkl;
             chkDemo.Enabled = !c;
             // Bij DS2 werken alleen de modulefuncties; de OBD-2-functies (live data, readiness, …) niet.
-            foreach (var ctl in needConnection) ctl.Enabled = obdC || (dsC && ds2Capable.Contains(ctl));
+            foreach (var ctl in needConnection) ctl.Enabled = obdC || ((dsC || kC) && ds2Capable.Contains(ctl));
             if (liveCts != null) btnLive.Enabled = true;
             UpdateModulesMode();
 
-            stAdapter.Text = obdC ? "Adapter: " + elm.AdapterVersion : dsC ? (ds2Demo ? "Adapter: demo (DS2)" : "Adapter: K+DCAN/KKL-kabel") : "Adapter: –";
-            stProtocol.Text = obdC ? "Protocol: " + elm.ProtocolName : dsC ? "Protocol: BMW DS2 (9600 baud)" : "Protocol: –";
+            stAdapter.Text = obdC ? "Adapter: " + elm.AdapterVersion : dsC ? (ds2Demo ? "Adapter: demo (DS2)" : "Adapter: K+DCAN/KKL-kabel") : kC ? (kklDemo ? "Adapter: demo (KWP1281)" : "Adapter: KKL-kabel") : "Adapter: –";
+            stProtocol.Text = obdC ? "Protocol: " + elm.ProtocolName : dsC ? "Protocol: BMW DS2 (9600 baud)" : kC ? "Protocol: VW KWP1281 (K-line)" : "Protocol: –";
             if (!c)
             {
                 stVoltage.Text = "Accu: –";
@@ -1818,7 +1837,7 @@ namespace OBD2Scanner
         // =====================================================================
         private async Task RunAsync(string what, Func<Task> action, Control sender = null)
         {
-            if (obd == null && ds2 == null) { Msg.Show(this, "Maak eerst verbinding met de adapter.", Text); return; }
+            if (!Connected) { Msg.Show(this, "Maak eerst verbinding met de adapter.", Text); return; }
             if (sender != null) sender.Enabled = false;
             actionsRunning++;
             UseWaitCursor = true;
@@ -1826,7 +1845,7 @@ namespace OBD2Scanner
             try
             {
                 await action();
-                if (obd != null || ds2 != null) SetStatus(what + ": gereed.");
+                if (Connected) SetStatus(what + ": gereed.");
             }
             catch (Exception ex)
             {
@@ -1838,13 +1857,14 @@ namespace OBD2Scanner
             {
                 actionsRunning--;
                 UseWaitCursor = false;
-                if (sender != null) sender.Enabled = obd != null || (ds2 != null && ds2Capable.Contains(sender));
+                if (sender != null) sender.Enabled = obd != null || ((ds2 != null || kkl != null) && ds2Capable.Contains(sender));
             }
         }
 
         private async Task RefreshOverviewAsync()
         {
             if (ds2 != null) { await ReadDs2FaultsAsync(); return; }   // DS2: foutgeheugens opnieuw lezen, Overzicht volgt vanzelf
+            if (kkl != null) { await ReadKklAsync(); return; }
             info["Protocol"].Text = elm.ProtocolName;
             info["Adapter"].Text = elm.AdapterVersion;
             info["Verbinding"].Text = elm.LinkDescription;
@@ -2495,7 +2515,7 @@ namespace OBD2Scanner
             var vi = VinDecoder.Decode(vin);
             if (!vi.Valid) { Msg.Show(this, vi.Error, "VIN decoderen", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
             info["VIN (chassisnummer)"].Text = vi.Vin + (obd == null ? "  (handmatig ingevoerd)" : "");
-            bool connected = obd != null || ds2 != null;
+            bool connected = Connected;
             if (connected && currentVehicle != null && string.IsNullOrEmpty(currentVehicle.Vin))
             {
                 currentVehicle.Vin = vi.Vin;
@@ -2504,13 +2524,14 @@ namespace OBD2Scanner
             }
             else if (!connected) currentVehicle = garage.FindByVin(vi.Vin);
             ShowVehicle(vi.Vin);
-            if (ds2 == null)
+            if (ds2 == null && kkl == null)
             {
                 SelectProfileForVin(vi.Vin);
                 ApplyVehicleProfile();
             }
             FillGarageList();
             ShowDs2Overview();   // bij DS2: VIN en auto direct op het Overzicht
+            ShowKklOverview();
             tabs.SelectedTab = pageOverview;
         }
 
@@ -2745,7 +2766,7 @@ namespace OBD2Scanner
             try
             {
                 double? km = await ReadOdometerAsync();
-                string adapter = elm?.AdapterVersion ?? (ds2 != null ? "K+DCAN/KKL (DS2)" : null);
+                string adapter = elm?.AdapterVersion ?? (ds2 != null ? "K+DCAN/KKL (DS2)" : kkl != null ? "KKL-kabel (KWP1281)" : null);
                 string file = Garage.ArchiveFaults(currentVehicle, what, faults, km, adapter);
                 if (currentVehicle != null)
                     await RecordHistoryAsync(what, faults.Select(f => (string.IsNullOrEmpty(f.Module) ? "" : f.Module.Split(' ')[0] + ":") + f.Code));
