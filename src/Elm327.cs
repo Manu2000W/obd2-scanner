@@ -128,7 +128,7 @@ namespace OBD2Scanner
         /// Luistert <paramref name="ms"/> ms mee met al het verkeer dat de huidige filters doorlaten (ATMA) en geeft de
         /// ruwe regels terug. Alleen lezen: er wordt niets verzonden op de bus.
         /// </summary>
-        public async Task<string> MonitorAsync(int ms)
+        public async Task<string> MonitorAsync(int ms, bool logTraffic = true)
         {
             await gate.WaitAsync().ConfigureAwait(false);
             try
@@ -136,7 +136,7 @@ namespace OBD2Scanner
                 Traffic?.Invoke(true, $"ATMA  (meeluisteren, {ms} ms)");
                 string r = await Task.Run(() => link.Monitor("ATMA", ms)).ConfigureAwait(false);
                 r = Clean("ATMA", r);
-                Traffic?.Invoke(false, r);
+                Traffic?.Invoke(false, logTraffic ? r : $"({r.Split('\r', '\n').Count(l => l.Trim().Length > 0)} regels, zie het opnamebestand)");
                 return r;
             }
             catch (TimeoutException) { return ""; }

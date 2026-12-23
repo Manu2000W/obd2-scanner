@@ -14,7 +14,7 @@ using System.Windows.Forms.DataVisualization.Charting;
 
 namespace OBD2Scanner
 {
-    public sealed class MainForm : Form
+    public sealed partial class MainForm : Form
     {
         // ---- Status ----
         private Elm327 elm;
@@ -1496,6 +1496,7 @@ namespace OBD2Scanner
             quick.Controls.Add(Btn("Adapterversie", b => QuickAsync("ATI", b)));
             quick.Controls.Add(Btn("Adapter-ID", b => QuickAsync("AT@1", b)));
             quick.Controls.Add(Btn("Regelmodules zoeken", b => RunAsync("Regelmodules zoeken", ScanEcusAsync, b)));
+            quick.Controls.Add(Btn("CAN-verkeer opnemen…", b => RunAsync("CAN-verkeer opnemen", RecordCanAsync, b)));
             lbEcus = new ListBox { Dock = DockStyle.Fill, IntegralHeight = false };
             grpQuick.Controls.Add(lbEcus);
             grpQuick.Controls.Add(quick);

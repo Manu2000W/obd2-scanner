@@ -1356,3 +1356,15 @@ Motorregeling geblokkeerd door startonderbreking (immobilizer)	Engine control bl
 Voedingsspanning: signaal te laag	Supply voltage: signal too low
 Voedingsspanning klem 30: signaal te laag	Supply voltage terminal 30: signal too low
 VAG-foutcode {0} – zoek op dit nummer voor de omschrijving	VAG fault code {0} – search for this number for the description
+# ---------- CAN-opname ----------
+CAN-verkeer opnemen…	Record CAN traffic…
+CAN-verkeer opnemen	Record CAN traffic
+Opnemen kan alleen met een OBD-2-adapter.	Recording only works with an OBD-2 adapter.
+Hoeveel seconden opnemen? De adapter luistert alleen mee en stuurt zelf niets.	How many seconds to record? The adapter only listens and sends nothing itself.
+Tip: met een OBD-splitskabel (Y-kabel) kun je zien hoe een ander diagnoseapparaat met de auto praat: start eerst hier de opname en daarna op het andere apparaat de scan.	Tip: with an OBD splitter cable (Y cable) you can see how another diagnostic tool talks to the car: start the recording here first, then the scan on the other tool.
+Kies een aantal seconden tussen 1 en 600.	Choose a number of seconds between 1 and 600.
+CAN-verkeer opnemen ({0} s)… start nu eventueel het andere apparaat.	Recording CAN traffic ({0} s)… start the other tool now if you like.
+{0} frames van {1} verschillende ID's opgenomen.	{0} frames from {1} different IDs recorded.
+Opgeslagen in:	Saved in:
+Geen verkeer gezien: op deze pinnen is de bus stil zolang er geen diagnose plaatsvindt.	No traffic seen: on these pins the bus is quiet while no diagnosis is running.
+Map openen?	Open folder?
