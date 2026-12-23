@@ -125,10 +125,32 @@ namespace OBD2Scanner
                 }
             }
 
-            // Time-out: even wachten op een late prompt zodat het volgende commando niet vervuild raakt.
-            Thread.Sleep(200);
-            try { port.DiscardInBuffer(); } catch { }
+            // Time-out: de adapter is mogelijk nog bezig (bijv. blijft hij CAN-berichten ontvangen). Dan zou het
+            // eerste teken van het volgende commando hem onderbreken ("STOPPED") en dat commando zelf verloren gaan,
+            // waarna alles uit de pas loopt. Daarom hier zelf onderbreken en wachten tot de prompt er weer is.
+            Resync();
             throw new TimeoutException("Geen antwoord van de adapter binnen " + timeoutMs + " ms. Ontvangen: " + sb);
+        }
+
+        /// <summary>Lopend commando afbreken met een losse Enter en wachten op de prompt (max. 1,5 s).</summary>
+        private void Resync()
+        {
+            try
+            {
+                port.Write("\r");
+                var sw = Stopwatch.StartNew();
+                var buf = new byte[512];
+                while (sw.ElapsedMilliseconds < 1500)
+                {
+                    int n = port.BytesToRead;
+                    if (n == 0) { Thread.Sleep(5); continue; }
+                    n = port.Read(buf, 0, Math.Min(buf.Length, n));
+                    if (Array.IndexOf(buf, (byte)'>', 0, n) >= 0) break;
+                }
+                Thread.Sleep(50);
+                port.DiscardInBuffer();
+            }
+            catch (TimeoutException) { }
         }
 
         public string Monitor(string command, int ms)

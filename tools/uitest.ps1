@@ -1,6 +1,6 @@
 ﻿# GUI-test: opent het hoofdvenster in demo-modus, doorloopt de tabbladen en maakt schermafbeeldingen.
 # Gebruik: powershell -STA -ExecutionPolicy Bypass -File tools\uitest.ps1
-param([string]$OutDir = "$PSScriptRoot\..\screenshots", [string]$Taal = "nl")
+param([string]$OutDir = "$PSScriptRoot\..\screenshots", [string]$Taal = "nl", [switch]$Donker)
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 $settingsFile = "$env:APPDATA\OBD2Scanner\instellingen.txt"   # eigen instellingen na de test terugzetten
@@ -15,6 +15,7 @@ $global:uiErrors = New-Object System.Collections.ArrayList
 $archive = Join-Path $env:TEMP "obd2-uitest-foutcodes"; Remove-Item $archive -Recurse -ErrorAction SilentlyContinue
 [OBD2Scanner.Garage]::FaultArchiveFolder = $archive   # nooit in de Documenten van de gebruiker
 [OBD2Scanner.Lang]::Load($Taal)
+[OBD2Scanner.Theme]::Force = [bool]$Donker   # thema vast, ongeacht de instelling van de gebruiker
 try {
 $form = New-Object OBD2Scanner.MainForm
 function F($n) { $form.GetType().GetField($n, $BF).GetValue($form) }
@@ -41,6 +42,9 @@ M 'GoHome'; Pump 300
 Shot "0b-start-verbonden.png"
 (F 'homeTiles')[1].GetType().GetMethod('OnClick', $BF).Invoke((F 'homeTiles')[1], @([EventArgs]::Empty)); Pump 200
 "Tegel 2 geklikt: tab=" + $tabs.SelectedTab.Text
+Wait (M 'QuickCheckAsync') 90000; Pump 300
+"Snelle check: " + (F 'lblCheckVerdict').Text + " (" + (F 'lblCheckSub').Text + ") | " + (((F 'checkRowList') | ForEach-Object { $_.State.ToString() + ":" + $_.Title + " [" + ($_.Detail -replace "`n", " / ") + "]" }) -join " ; ")
+Shot "0c-snelle-check.png"
 $tabs.SelectedTab = (F 'pageOverview'); Pump 200
 "Auto: " + (F 'currentVehicle').DisplayName + " | " + (F 'info')['Voertuig'].Text
 $tabs.SelectedTab = (F 'pageDtc'); Pump 300

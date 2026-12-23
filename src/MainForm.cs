@@ -114,12 +114,15 @@ namespace OBD2Scanner
 
             try { garage.Load(); } catch (Exception ex) { Log("Garage kon niet worden geladen: " + ex.Message); }
             Lang.TranslateData();
+            Theme.Dark = Theme.Force ?? (ReadSetting("thema") == "donker");
+            chosenDark = Theme.Dark;
             BuildUi();
             RefreshPorts();
             LoadSettings();
             ShowMoreConnection(cbBaud.SelectedIndex > 0 || cbProtocol.SelectedIndex > 0);
             UpdateConnectionUi();
             Lang.Apply(this);
+            Theme.ApplyTree(this);
             Load += (s, e) => CreatePageHandles();
 
             var logTimer = new System.Windows.Forms.Timer { Interval = 250 };
@@ -186,7 +189,7 @@ namespace OBD2Scanner
         private void BuildUi()
         {
             // --- Bovenbalk: verbinding ---
-            var top = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(S(6)), WrapContents = true, BackColor = Color.FromArgb(242, 245, 250) };
+            var top = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(S(6)), WrapContents = true, BackColor = Theme.TopBar };
             cbKind = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = S(235) };
             cbKind.Items.AddRange(new object[] { "Automatisch", "OBD-2-adapter (ELM327, vLinker, OBDLink)", "BMW DS2-kabel (K+DCAN/KKL)" });
             cbKind.SelectedIndex = 0;
@@ -233,7 +236,7 @@ namespace OBD2Scanner
             lnkMoreConn = new LinkLabel { Text = "Meer ▾", AutoSize = true, Margin = new Padding(S(10), S(8), 0, 0), Tag = "notranslate" };
             lnkMoreConn.LinkClicked += (s, e) => ShowMoreConnection(!moreConnShown);
             lblBaud = Lbl("Baudrate:"); lblProtocol = Lbl("Protocol:");
-            top.Controls.AddRange(new Control[] { Lbl("Aansluiting:"), cbKind, Lbl("Poort:"), cbPort, btnRefreshPorts, chkDemo, btnConnect, Lbl("Taal:"), cbLanguage, lnkMoreConn,
+            top.Controls.AddRange(new Control[] { Lbl("Aansluiting:"), cbKind, Lbl("Poort:"), cbPort, btnRefreshPorts, chkDemo, btnConnect, Lbl("Taal:"), cbLanguage, BuildThemeButton(), lnkMoreConn,
                                                   lblBaud, cbBaud, lblProtocol, cbProtocol });
             top.SetFlowBreak(lnkMoreConn, true);
             btnConnect.TextChanged += (s, e) => UpdateHome();
@@ -260,8 +263,9 @@ namespace OBD2Scanner
             pageHelp = BuildHelpPage();
             // Het startscherm na de pagina's opbouwen (de tegels verwijzen ernaar), maar als eerste tonen.
             // (TabPages.Insert werkt niet betrouwbaar voordat het venster bestaat, daarom in deze volgorde toevoegen.)
+            pageCheck = BuildCheckPage();
             pageHome = BuildHomePage();
-            tabs.TabPages.AddRange(new[] { pageHome, pageOverview, pageGarage, pageDtc, pageTests, pageModules, pageOlder, pageLive, pageAdvanced, pageLog, pageHelp });
+            tabs.TabPages.AddRange(new[] { pageHome, pageCheck, pageOverview, pageGarage, pageDtc, pageTests, pageModules, pageOlder, pageLive, pageAdvanced, pageLog, pageHelp });
             tabs.SelectedTab = pageHome;
             tabs.SelectedIndexChanged += (s, e) => OnPageChanged();
 
@@ -782,15 +786,17 @@ namespace OBD2Scanner
             foreach (var m in modules)
             {
                 string method = m.Method == null ? "" : $"   [{m.Method}]";
-                var g = new ListViewGroup($"{m.Route}   {Lang.T(m.Name)}{method}   –   {(m.Read ? m.Dtcs.Count + Lang.T(" foutcode(s)") : Lang.T("niet gelezen"))}");
+                string own = string.IsNullOrEmpty(m.SystemName) ? "" : "   (" + Lang.T("module zegt") + ": " + m.SystemName + ")";
+                string count = !m.Read ? Lang.T("niet gelezen") : m.NoDtcMemory ? Lang.T("geen foutgeheugen") : m.Dtcs.Count + Lang.T(" foutcode(s)");
+                var g = new ListViewGroup($"{m.Route}   {Lang.T(m.Name)}{own}{method}   –   {count}");
                 lvModules.Groups.Add(g);
                 if (!m.Read || m.Error != null || m.Dtcs.Count == 0)
                 {
                     var it = new ListViewItem(m.Label, g) { Tag = m };
                     it.SubItems.Add("—");
                     it.SubItems.Add("");
-                    it.SubItems.Add(!m.Read ? "Nog niet gelezen" : m.Error ?? "Geen foutcodes");
-                    it.ForeColor = !m.Read ? Color.DimGray : m.Error != null ? Color.DarkOrange : Color.DarkGreen;
+                    it.SubItems.Add(!m.Read ? "Nog niet gelezen" : m.NoDtcMemory ? "Geen foutgeheugen: deze module kan geen foutcodes geven (geen storing)" : m.Error ?? "Geen foutcodes");
+                    it.ForeColor = !m.Read || m.NoDtcMemory ? Color.DimGray : m.Error != null ? Color.DarkOrange : Color.DarkGreen;
                     lvModules.Items.Add(it);
                     continue;
                 }
@@ -1398,6 +1404,7 @@ namespace OBD2Scanner
             liveSplit.Panel2.Controls.Remove(chart);
             w.Controls.Add(chart);
             w.Controls.Add(bar);
+            Theme.ApplyForm(w);
             liveSplit.Panel2Collapsed = true;          // tabel krijgt de volle hoogte
             btnChartPopup.Text = "Grafiek terughalen ↙";
             w.FormClosed += (s, e) =>
@@ -1908,6 +1915,8 @@ namespace OBD2Scanner
             await UpdateVoltageAsync();
 
             var ms = await obd.ReadMonitorStatusAsync();
+
+            lastMonitor = ms;
             ShowReadinessFrame();
             lvReady.BeginUpdate();
             lvReady.Items.Clear();
@@ -2578,6 +2587,7 @@ namespace OBD2Scanner
                 f.Controls.AddRange(new Control[] { lbl, tb, ok, cancel });
                 f.AcceptButton = ok; f.CancelButton = cancel;
                 Lang.Apply(f);
+                Theme.ApplyForm(f);
                 return f.ShowDialog(this) == DialogResult.OK ? tb.Text.Trim() : null;
             }
         }
@@ -2585,6 +2595,7 @@ namespace OBD2Scanner
         {
             if (elm == null) return;
             var v = await elm.ReadVoltageAsync();
+            lastVoltage = v;
             string txt = v.HasValue ? $"{v.Value:0.0} V" : "–";
             stVoltage.Text = "Accu: " + txt;
             if (info.TryGetValue("Accuspanning", out var l))
@@ -2638,6 +2649,7 @@ namespace OBD2Scanner
         {
             var warnings = new List<string>();
             var list = await obd.ReadAllDtcsAsync(w => warnings.Add(w));
+            lastEngineDtcs = list;
             lvDtc.BeginUpdate();
             lvDtc.Items.Clear();
             foreach (var d in list)
@@ -2666,6 +2678,8 @@ namespace OBD2Scanner
             StoreLastFaults("Motor", null, EngineFaults(list));
 
             var ms = await obd.ReadMonitorStatusAsync();
+
+            lastMonitor = ms;
             if (ms != null)
             {
                 lblMil.Text = ms.Mil ? $"⚠  Motorstoringslampje (MIL) AAN  –  {ms.DtcCount} bevestigde foutcode(s)" : $"✓  Motorstoringslampje (MIL) UIT  –  {ms.DtcCount} bevestigde foutcode(s)";
@@ -2748,6 +2762,7 @@ namespace OBD2Scanner
                 f.CancelButton = btnCancel;
                 f.AcceptButton = btnCancel;     // Enter = annuleren
                 f.ActiveControl = btnCancel;
+                Theme.ApplyForm(f);
                 var r = f.ShowDialog(this);
                 return r == DialogResult.Yes ? WipeChoice.SaveAndWipe : r == DialogResult.No ? WipeChoice.WipeOnly : WipeChoice.Cancel;
             }
@@ -2920,6 +2935,7 @@ namespace OBD2Scanner
                     continue;
                 }
                 var area = new ChartArea("a" + idx) { BackColor = Color.White };
+                Theme.DarkArea(area);
                 area.AxisX.LabelStyle.Format = "0";
                 area.AxisX.MajorGrid.LineColor = Color.Gainsboro;
                 area.AxisY.MajorGrid.LineColor = Color.Gainsboro;
@@ -3186,6 +3202,7 @@ namespace OBD2Scanner
                     "wifi=" + wifiAddress,
                     "alleenZoeken=" + (chkSearchOnly.Checked ? "1" : "0"),
                     "taal=" + chosenLanguage,
+                    "thema=" + (chosenDark ? "donker" : "licht"),
                     "updateRepo=" + txtUpdateRepo.Text.Trim(),
                     "updateAuto=" + (chkUpdateAuto.Checked ? "1" : "0"),
                     "updateLastCheck=" + updateLastCheck.Ticks

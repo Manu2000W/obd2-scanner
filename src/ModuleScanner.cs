@@ -27,6 +27,10 @@ namespace OBD2Scanner
         public List<ModuleDtc> Dtcs { get; } = new List<ModuleDtc>();
         public string Error { get; set; }
         public bool Read { get; set; }
+        /// <summary>Module antwoordt, maar kent geen enkele dienst om foutcodes te lezen (bijv. 7F1 bij een Mazda 3). Geen leesfout.</summary>
+        public bool NoDtcMemory { get; set; }
+        /// <summary>Naam die de module zelf doorgeeft (UDS 22 F197), bijv. om voorste en achterste BCM te onderscheiden.</summary>
+        public string SystemName { get; set; }
         public string AddressText => Extended ? Address.ToString("X2") : Address.ToString("X3");
         public string Label => $"{AddressText}  {Name}";
         public string Route => Extended ? $"{RequestId:X3}/{Address:X2} → {ResponseId:X3}" : $"{RequestId:X3} → {ResponseId:X3}";
@@ -130,6 +134,13 @@ namespace OBD2Scanner
                     foreach (string probe in Profile.IsBmw ? new[] { "3E00", "3E01" } : new[] { "3E00" })
                     {
                         string raw = await elm.SendAsync(probe, 1500);
+                        if (raw.Trim().Equals("TIMEOUT", StringComparison.OrdinalIgnoreCase))
+                        {
+                            // Adapter bleef hangen (gezien bij een Mercedes Vito en een Mazda 3 met OBDLink EX, direct na het
+                            // meeluisteren). De verbinding heeft hem al onderbroken; header opnieuw zetten en dit adres nog één keer.
+                            await elm.SendAsync(Profile.IsBmw ? $"ATCEA{a:X2}" : $"ATSH{a:X3}", 1500);
+                            raw = await elm.SendAsync(probe, 1500);
+                        }
                         if (raw.ToUpperInvariant().Contains("CAN ERROR"))
                         {
                             // Eén losse CAN ERROR komt voor; blijft het, dan is de adapter vastgelopen (bus-off; gezien bij een Mazda 3 met OBDLink EX):
@@ -251,6 +262,7 @@ namespace OBD2Scanner
                     progress?.Report((i, list.Count, "Foutcodes lezen: " + list[i].Label));
                     await SelectAsync(list[i]);
                     await ReadOneAsync(list[i]);
+                    if (list[i].SystemName == null && list[i].Error == null) list[i].SystemName = await ReadSystemNameAsync(list[i]);
 
                     // Adapter vastgelopen ('CAN ERROR')? Herstarten en deze module nog één keer lezen.
                     if ((list[i].Error ?? "").ToUpperInvariant().Contains("CAN ERROR") && readRecoveries < MaxRecoveries)
@@ -274,11 +286,25 @@ namespace OBD2Scanner
             }
         }
 
+        /// <summary>Systeemnaam die de module zelf doorgeeft (UDS 22 F197), of "" als hij die niet kent.</summary>
+        private async Task<string> ReadSystemNameAsync(EcuModule m)
+        {
+            try
+            {
+                var p = (await QueryAsync(m, "22F197", 1500)).FirstPayload(0x62, 0xF1, 0x97);
+                if (p == null || p.Length <= 3) return "";
+                string s = new string(p.Skip(3).Where(b => b >= 0x20 && b < 0x7F).Select(b => (char)b).ToArray()).Trim();
+                return s.Length >= 2 ? s : "";
+            }
+            catch (TimeoutException) { return ""; }
+        }
+
         private async Task ReadOneAsync(EcuModule m)
         {
             m.Dtcs.Clear();
             m.Error = null;
             m.Read = true;
+            if (m.NoDtcMemory) return;
 
             // 1) UDS: ReadDTCInformation, reportDTCByStatusMask
             if (m.Method == null || m.Method == "UDS")
@@ -341,7 +367,12 @@ namespace OBD2Scanner
                         AddDtc(m, code, kind, Lookup(code) ?? DtcDatabase.Describe(code));
                     }
                 }
-                if (!any && mode == "03") { m.Error = "Leesmethode niet herkend (" + Why(r) + ")"; return; }
+                if (!any && mode == "03")
+                {
+                    // Alle leesdiensten geweigerd met "service niet ondersteund": de module heeft geen foutgeheugen.
+                    if (r.NegativeCode == 0x11) { m.NoDtcMemory = true; m.Method = null; return; }
+                    m.Error = "Leesmethode niet herkend (" + Why(r) + ")"; return;
+                }
             }
             m.Method = "OBD";
         }

@@ -1341,3 +1341,6 @@ Uitleg, updates en over deze app	Instructions, updates and about this app
 Terug naar het startscherm (Alt+Home)	Back to the start screen (Alt+Home)
 Meer ▾	More ▾
 Minder ▴	Less ▴
+module zegt	module says
+geen foutgeheugen	no fault memory
+Geen foutgeheugen: deze module kan geen foutcodes geven (geen storing)	No fault memory: this module cannot report fault codes (not a fault)
