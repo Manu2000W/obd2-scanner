@@ -1368,3 +1368,17 @@ CAN-verkeer opnemen ({0} s)… start nu eventueel het andere apparaat.	Recording
 Opgeslagen in:	Saved in:
 Geen verkeer gezien: op deze pinnen is de bus stil zolang er geen diagnose plaatsvindt.	No traffic seen: on these pins the bus is quiet while no diagnosis is running.
 Map openen?	Open folder?
+# ---------- Ford MS-CAN ----------
+Ford (HS-CAN + MS-CAN, ±2005+)	Ford (HS-CAN + MS-CAN, ±2005+)
+Ford met CAN-diagnose. Eerst de gewone diagnose-CAN (motor, ABS, airbag, stuurbekrachtiging), daarna de MS-CAN op pinnen 3/11 (carrosserie, audio, airco, deuren). MS-CAN alleen met een OBDLink EX of MX+. Modulenamen zijn een indicatie; modules die hun eigen naam doorgeven tonen die erbij.	Ford with CAN diagnostics. First the normal diagnostic CAN (engine, ABS, airbag, power steering), then the MS-CAN on pins 3/11 (body, audio, climate, doors). MS-CAN only with an OBDLink EX or MX+. Module names are indicative; modules that report their own name show it as well.
+Stuurbekrachtiging (PSCM)	Power steering (PSCM)
+Instrumentenpaneel (IPC)	Instrument cluster (IPC)
+Carrosseriemodule (BCM/GEM)	Body control module (BCM/GEM)
+Audio (ACM)	Audio (ACM)
+Deur bestuurder (DDM)	Driver door (DDM)
+Deur passagier (PDM)	Passenger door (PDM)
+Bedieningspaneel voorzijde (FCIM)	Front control panel (FCIM)
+SYNC / infotainment (APIM)	SYNC / infotainment (APIM)
+Overschakelen naar MS-CAN (pinnen 3/11)...	Switching to MS-CAN (pins 3/11)...
+MS-CAN (pinnen 3/11, 125 kbit/s) doorzocht.	MS-CAN (pins 3/11, 125 kbit/s) searched.
+MS-CAN (carrosserie, audio, airco bij Ford) overgeslagen: daarvoor is een adapter met MS-CAN nodig, zoals de OBDLink EX of MX+.	MS-CAN (body, audio, climate on Ford) skipped: this needs an adapter with MS-CAN, such as the OBDLink EX or MX+.

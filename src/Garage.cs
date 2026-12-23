@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -15,15 +15,22 @@ namespace OBD2Scanner
         public int ResponseId { get; set; }
         public string Name { get; set; }
         public string Method { get; set; }
+        /// <summary>VW TP 2.0-module (logisch adres in Address).</summary>
+        public bool Tp20 { get; set; }
+        /// <summary>"MS" = Ford MS-CAN (pinnen 3/11); leeg = gewone diagnose-CAN.</summary>
+        public string Bus { get; set; }
+        public string SystemName { get; set; }
 
         public static GarageModule From(EcuModule m) => new GarageModule
         {
-            Address = m.Address, Extended = m.Extended, RequestId = m.RequestId, ResponseId = m.ResponseId, Name = m.Name, Method = m.Method
+            Address = m.Address, Extended = m.Extended, RequestId = m.RequestId, ResponseId = m.ResponseId, Name = m.Name, Method = m.Method,
+            Tp20 = m.Tp20, Bus = m.Bus, SystemName = m.SystemName
         };
 
         public EcuModule ToModule() => new EcuModule
         {
-            Address = Address, Extended = Extended, RequestId = RequestId, ResponseId = ResponseId, Name = Name, Method = Method
+            Address = Address, Extended = Extended, RequestId = RequestId, ResponseId = ResponseId, Name = Name, Method = Method,
+            Tp20 = Tp20 || Method == "TP2.0", Bus = Bus, SystemName = SystemName
         };
     }
 

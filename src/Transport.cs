@@ -232,7 +232,7 @@ namespace OBD2Scanner
             Thread.Sleep(20 + rnd.Next(25));
             string c = command.Replace(" ", "").ToUpperInvariant();
             string resp;
-            if (c.StartsWith("AT")) resp = HandleAt(c);
+            if (c.StartsWith("AT") || c.StartsWith("ST")) resp = HandleAt(c);
             else if (!caf) resp = HandleTp20(c);
             else
             {
@@ -359,6 +359,28 @@ namespace OBD2Scanner
             finally { bmwFrame = false; }
         }
 
+        // ---- Ford MS-CAN (alleen als de simulator zich als STN-adapter voordoet) ----
+        /// <summary>Alleen voor tests: gedraag je als OBDLink EX (STN2232) met MS-CAN (STP53).</summary>
+        public bool Stn { get; set; }
+        private bool msBus;
+        private readonly List<(string Code, byte Ftb, byte Status)> gemCodes = new List<(string, byte, byte)> { ("B1342", 0x00, 0x08) };
+
+        private string HandleMsModule(string c)
+        {
+            respId = header + 8;
+            if (header != 0x726 && header != 0x733) return "NO DATA";
+            if (c == "3E00") return Frame(new byte[] { 0x7E, 0x00 });
+            if (c.StartsWith("1902"))
+            {
+                var msg = new List<byte> { 0x59, 0x02, 0xFF };
+                if (header == 0x726) foreach (var d in gemCodes) { msg.AddRange(DtcBytes(d.Code)); msg.Add(d.Ftb); msg.Add(d.Status); }
+                return Frame(msg.ToArray());
+            }
+            if (c == "14FFFFFF") { if (header == 0x726) gemCodes.Clear(); return Frame(new byte[] { 0x54 }); }
+            if (c == "22F197") { var m = new List<byte> { 0x62, 0xF1, 0x97 }; m.AddRange(Encoding.ASCII.GetBytes(header == 0x726 ? "BCM GEM" : "HVAC")); return Frame(m.ToArray()); }
+            return Frame(new byte[] { 0x7F, Convert.ToByte(c.Substring(0, 2), 16), 0x11 });
+        }
+
         private string HandleModule(string c)
         {
             respId = header + 8;
@@ -400,6 +422,11 @@ namespace OBD2Scanner
 
         private string HandleAt(string c)
         {
+            if (c == "STI") return Stn ? "STN2232 v5.12.4" : "?";
+            if (c == "STDI") return Stn ? "OBDLink EX r2.7.1 (demo)" : "?";
+            if (c == "STP53") { if (!Stn) return "?"; msBus = true; return "OK"; }
+            if (c == "STP33") { if (!Stn) return "?"; msBus = false; return "OK"; }
+            if (c.StartsWith("ATTP") || c.StartsWith("ATSP") || c == "ATZ") msBus = false;
             if (c.StartsWith("ATSH")) { try { header = Convert.ToInt32(c.Substring(4), 16); } catch { return "?"; } return "OK"; }
             if (c.StartsWith("ATCEA")) { cea = c.Length > 5 ? Convert.ToInt32(c.Substring(5), 16) : (int?)null; return "OK"; }
             switch (c)
@@ -431,6 +458,7 @@ namespace OBD2Scanner
             byte mode;
             try { mode = Convert.ToByte(c.Substring(0, 2), 16); } catch { return "?"; }
             respId = 0x7E8;
+            if (msBus) return HandleMsModule(c);
             if (header == 0x6F1 && cea.HasValue) return HandleBmw(c);
             if (header != 0x7DF)
             {

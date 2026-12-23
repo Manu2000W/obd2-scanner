@@ -43,6 +43,8 @@ namespace OBD2Scanner
         public bool IsBmw => Addressing.Equals("bmw", StringComparison.OrdinalIgnoreCase);
         /// <summary>VW TP 2.0 (VW/Audi/Seat/Skoda ±2004–2012): kanalen via CAN-ID 200, KWP2000 erbovenop.</summary>
         public bool IsTp20 => Addressing.Equals("vwtp20", StringComparison.OrdinalIgnoreCase);
+        /// <summary>Ook de Ford MS-CAN doorzoeken (pinnen 3/11, 125 kbit/s; alleen met een STN-adapter zoals de OBDLink EX/MX+).</summary>
+        public bool MsCan { get; set; }
         public bool HexCodes => CodeFormat.Equals("hex", StringComparison.OrdinalIgnoreCase);
         public override string ToString() => Lang.T(Name);
 
@@ -125,6 +127,23 @@ namespace OBD2Scanner
                 CodeFormat = "hex",
                 KwpRead = "1802FFFF",
                 KwpClear = "14FFFF",
+                Dids = StandardDids(),
+            },
+            new VehicleProfile
+            {
+                Name = "Ford (HS-CAN + MS-CAN, ±2005+)",
+                Description = "Ford met CAN-diagnose. Eerst de gewone diagnose-CAN (motor, ABS, airbag, stuurbekrachtiging), daarna de MS-CAN op " +
+                              "pinnen 3/11 (carrosserie, audio, airco, deuren). MS-CAN alleen met een OBDLink EX of MX+. Modulenamen zijn een indicatie; " +
+                              "modules die hun eigen naam doorgeven tonen die erbij.",
+                MsCan = true,
+                VinPrefixes = new List<string> { "WF0", "WF1", "NM0", "1FA", "1FB", "1FC", "1FD", "1FM", "1FT", "1ZV", "2FA", "2FM", "2FT", "3FA", "3FM", "MAJ", "MNB", "SFA" },
+                Modules = new Dictionary<int, string>
+                {
+                    [0x7E0] = "Motor (PCM)", [0x7E1] = "Automaat (TCM)", [0x760] = "Remmen / stabiliteit (ABS)", [0x737] = "Airbag (RCM)",
+                    [0x730] = "Stuurbekrachtiging (PSCM)", [0x720] = "Instrumentenpaneel (IPC)", [0x726] = "Carrosseriemodule (BCM/GEM)",
+                    [0x727] = "Audio (ACM)", [0x733] = "Klimaatregeling (HVAC)", [0x740] = "Deur bestuurder (DDM)", [0x741] = "Deur passagier (PDM)",
+                    [0x7A7] = "Bedieningspaneel voorzijde (FCIM)", [0x7D0] = "SYNC / infotainment (APIM)",
+                },
                 Dids = StandardDids(),
             },
             new VehicleProfile
@@ -296,6 +315,7 @@ namespace OBD2Scanner
             };
             p.ScanFrom = Hex(S("scanVan", p.IsBmw ? "00" : "700"));
             p.ScanTo = Hex(S("scanTot", p.IsBmw ? "EF" : "7F7"));
+            p.MsCan = d.TryGetValue("msCan", out var msv) && (msv is bool mb ? mb : string.Equals(Convert.ToString(msv), "true", StringComparison.OrdinalIgnoreCase));
             if (d.TryGetValue("vinBegin", out var vins) && vins is object[] va)
                 p.VinPrefixes = va.Select(x => Convert.ToString(x)).ToList();
             if (d.TryGetValue("modules", out var mods) && mods is Dictionary<string, object> md)
@@ -324,6 +344,7 @@ namespace OBD2Scanner
             sb.AppendLine($"  \"adressering\": {Q(Addressing)},");
             sb.AppendLine($"  \"scanVan\": {Q(ScanFrom.ToString(hexFmt))},");
             sb.AppendLine($"  \"scanTot\": {Q(ScanTo.ToString(hexFmt))},");
+            sb.AppendLine($"  \"msCan\": {(MsCan ? "true" : "false")},");
             sb.AppendLine($"  \"vinBegin\": [{string.Join(", ", VinPrefixes.Select(Q))}],");
             sb.AppendLine($"  \"codeWeergave\": {Q(CodeFormat)},");
             sb.AppendLine($"  \"kwpLezen\": {Q(KwpRead)},");

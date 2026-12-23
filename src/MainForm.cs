@@ -649,6 +649,7 @@ namespace OBD2Scanner
         private Task ScanModulesCoreAsync(bool read) => ds2 != null ? ScanDs2Async(read) : RunModuleJobAsync(async (scanner, ct) =>
         {
             modules = await scanner.ScanAsync(chkQuickScan.Checked, ModProgress(), ct);
+            foreach (var note in scanner.Notes) Log(note);
             ShowModules();
             Log($"Modules gevonden ({CurrentProfile.Name}): {modules.Count}" + (modules.Count > 0 ? " → " + string.Join(", ", modules.Select(m => m.AddressText)) : ""));
             if (!read)

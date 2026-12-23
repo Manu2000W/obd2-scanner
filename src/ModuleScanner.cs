@@ -33,9 +33,11 @@ namespace OBD2Scanner
         public string SystemName { get; set; }
         /// <summary>VW TP 2.0: Address is het logische adres (bv. 01 = motor); RequestId/ResponseId het laatst gebruikte kanaal.</summary>
         public bool Tp20 { get; set; }
+        /// <summary>"MS" = Ford MS-CAN (125 kbit/s, OBD-pinnen 3/11, alleen met een STN-adapter zoals de OBDLink EX/MX+).</summary>
+        public string Bus { get; set; }
         public string AddressText => Extended || Tp20 ? Address.ToString("X2") : Address.ToString("X3");
         public string Label => $"{AddressText}  {Name}";
-        public string Route => Tp20 ? $"TP2.0 {Address:X2}" : Extended ? $"{RequestId:X3}/{Address:X2} → {ResponseId:X3}" : $"{RequestId:X3} → {ResponseId:X3}";
+        public string Route => Tp20 ? $"TP2.0 {Address:X2}" : Bus == "MS" ? $"MS-CAN {RequestId:X3} → {ResponseId:X3}" : Extended ? $"{RequestId:X3}/{Address:X2} → {ResponseId:X3}" : $"{RequestId:X3} → {ResponseId:X3}";
     }
 
     /// <summary>
@@ -85,9 +87,31 @@ namespace OBD2Scanner
         // ------------------------------------------------------------------
         //  Zoeken
         // ------------------------------------------------------------------
+        /// <summary>Meldingen voor het log (bijv. waarom MS-CAN is overgeslagen).</summary>
+        public List<string> Notes { get; } = new List<string>();
+
+        /// <summary>STN-opdrachten om tussen de gewone diagnose-CAN (HS) en Ford MS-CAN (pinnen 3/11, 125 kbit/s) te wisselen.</summary>
+        public const string StnHsCan = "STP33", StnMsCan = "STP53";
+
         public async Task<List<EcuModule>> ScanAsync(bool onlyKnown, IProgress<(int Done, int Total, string Text)> progress, CancellationToken ct)
         {
             if (Profile.IsTp20) return await ScanTp20Async(onlyKnown, progress, ct);
+            var list = await ScanBusAsync(onlyKnown, progress, ct, null);
+            if (Profile.MsCan && !Profile.IsBmw)
+            {
+                if (!elm.IsStn)
+                    Notes.Add("MS-CAN (carrosserie, audio, airco bij Ford) overgeslagen: daarvoor is een adapter met MS-CAN nodig, zoals de OBDLink EX of MX+.");
+                else
+                {
+                    var ms = await ScanBusAsync(onlyKnown, progress, ct, "MS");
+                    list.AddRange(ms);
+                }
+            }
+            return list;
+        }
+
+        private async Task<List<EcuModule>> ScanBusAsync(bool onlyKnown, IProgress<(int Done, int Total, string Text)> progress, CancellationToken ct, string bus)
+        {
             var found = new Dictionary<int, EcuModule>();
             List<int> addrs = onlyKnown && Profile.Modules.Count > 0
                 ? Profile.Modules.Keys.OrderBy(a => a).ToList()
@@ -102,6 +126,17 @@ namespace OBD2Scanner
             int recoveries = 0, lastRecoveryAt = -1;
             try
             {
+                if (bus == "MS")
+                {
+                    progress?.Report((0, addrs.Count, "Overschakelen naar MS-CAN (pinnen 3/11)..."));
+                    string r = await elm.SendAsync(StnMsCan, 1500);
+                    if (r.Contains("?") || r.ToUpperInvariant().Contains("ERROR"))
+                    {
+                        Notes.Add("MS-CAN overgeslagen: de adapter kent " + StnMsCan + " niet (" + r.Trim() + "). Nodig: OBDLink EX of MX+.");
+                        return new List<EcuModule>();
+                    }
+                    Notes.Add("MS-CAN (pinnen 3/11, 125 kbit/s) doorzocht.");
+                }
                 foreach (var cmd in setup) await elm.SendAsync(cmd, 1500);
                 if (!Profile.IsBmw)
                 {
@@ -182,13 +217,14 @@ namespace OBD2Scanner
                                 RequestId = Profile.IsBmw ? 0x6F1 : a,
                                 ResponseId = respId,
                                 Name = Profile.ModuleName(a),
+                                Bus = bus,
                             };
                         }
                         if (found.ContainsKey(a)) break;
                     }
                     if (retryAddress) i--;   // na herstarten hetzelfde adres opnieuw
                 }
-                progress?.Report((addrs.Count, addrs.Count, $"{found.Count} module(s) gevonden" +
+                progress?.Report((addrs.Count, addrs.Count, $"{found.Count} module(s) gevonden" + (bus == "MS" ? " op MS-CAN" : "") +
                     (Recovered > 0 ? $" (adapter {Recovered}× herstart na 'CAN ERROR')" : "") +
                     (SkippedBusy > 0 ? $" – {SkippedBusy} ID('s) met eigen verkeer overgeslagen" : "")));
             }
@@ -329,6 +365,7 @@ namespace OBD2Scanner
             // Vaste, ruime wachttijd (ATAT0 + ATST C8 = 800 ms, opnieuw na elk ontvangen frame): modules achter een
             // gateway (o.a. BMW K-CAN) zijn trager dan de motor, en sommige sturen eerst 'even geduld' (7F xx 78).
             // Met adaptieve timing (ingesteld op de snelle motorcomputer) kwam het antwoord dan net te laat.
+            if (Profile.MsCan && elm.IsStn) await elm.SendAsync(m.Bus == "MS" ? StnMsCan : StnHsCan, 1500);
             var cmds = m.Extended
                 ? new[] { "ATH0", "ATAT0", "ATSTC8", "ATSH6F1", $"ATCEA{m.Address:X2}", $"ATCRA{m.ResponseId:X3}", "ATFCSH6F1", $"ATFCSD{m.Address:X2}300000", "ATFCSM1" }
                 : new[] { "ATH0", "ATAT0", "ATSTC8", $"ATSH{m.RequestId:X3}", $"ATCRA{m.ResponseId:X3}", $"ATFCSH{m.RequestId:X3}", "ATFCSD300000", "ATFCSM1" };
@@ -404,8 +441,8 @@ namespace OBD2Scanner
             try
             {
                 var p = (await QueryAsync(m, "22F197", 1500)).FirstPayload(0x62, 0xF1, 0x97);
-                if (p == null || p.Length <= 3) return "";
-                string s = new string(p.Skip(3).Where(b => b >= 0x20 && b < 0x7F).Select(b => (char)b).ToArray()).Trim();
+                if (p == null || p.Length == 0) return "";   // FirstPayload geeft de bytes ná 62 F1 97
+                string s = new string(p.Where(b => b >= 0x20 && b < 0x7F).Select(b => (char)b).ToArray()).Trim();
                 return s.Length >= 2 ? s : "";
             }
             catch (TimeoutException) { return ""; }
