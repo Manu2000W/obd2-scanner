@@ -1,4 +1,4 @@
-# Test van Ford HS-CAN + MS-CAN tegen de ingebouwde simulator (geen venster, raakt geen instellingen of garage aan).
+﻿# Test van Ford HS-CAN + MS-CAN tegen de ingebouwde simulator (geen venster, raakt geen instellingen of garage aan).
 # Gebruik: powershell -ExecutionPolicy Bypass -File tools\fordtest.ps1
 $asm = [Reflection.Assembly]::LoadFrom("$PSScriptRoot\..\src\bin\Release\OBD2Scanner.exe")
 function W($t) { $null = $t.GetAwaiter().GetResult() }
@@ -10,6 +10,9 @@ $profiles = [OBD2Scanner.VehicleProfile]::BuiltIn()
 $ford = $profiles | Where-Object { $_.MsCan } | Select-Object -First 1
 Check ($ford -ne $null) "Ford-profiel met MS-CAN: $($ford.Name)"
 Check (([OBD2Scanner.VehicleProfile]::ForVin($profiles, "WF0XXXGCDX0000000")).MsCan) "VIN WF0... kiest het Ford-profiel"
+Check (([OBD2Scanner.VehicleProfile]::ForVin($profiles, "KMHXX00XXXX000000")).Name -like "Hyundai*") "VIN KMH... kiest Hyundai / Kia"
+Check (([OBD2Scanner.VehicleProfile]::ForVin($profiles, "VF1XXXXXX00000000")).Name -like "Renault*") "VIN VF1... kiest Renault / Dacia"
+Check (([OBD2Scanner.VehicleProfile]::ForVin($profiles, "UU1XXXXXX00000000")).Name -like "Renault*") "VIN UU1... (Dacia) kiest Renault / Dacia"
 
 foreach ($stn in @($true, $false)) {
   "=== Simulator als " + $(if ($stn) { "OBDLink EX (STN)" } else { "gewone ELM327" }) + " ==="

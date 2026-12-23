@@ -1382,3 +1382,16 @@ SYNC / infotainment (APIM)	SYNC / infotainment (APIM)
 Overschakelen naar MS-CAN (pinnen 3/11)...	Switching to MS-CAN (pins 3/11)...
 MS-CAN (pinnen 3/11, 125 kbit/s) doorzocht.	MS-CAN (pins 3/11, 125 kbit/s) searched.
 MS-CAN (carrosserie, audio, airco bij Ford) overgeslagen: daarvoor is een adapter met MS-CAN nodig, zoals de OBDLink EX of MX+.	MS-CAN (body, audio, climate on Ford) skipped: this needs an adapter with MS-CAN, such as the OBDLink EX or MX+.
+# ---------- Merkprofielen ----------
+Hyundai / Kia (CAN, ±2010+)	Hyundai / Kia (CAN, ±2010+)
+Hyundai en Kia met CAN-diagnose (UDS). Modulenamen zijn een indicatie; modules die hun eigen naam doorgeven tonen die erbij. Bij elektrische en hybride modellen antwoordt vaak ook het accumanagement (BMS).	Hyundai and Kia with CAN diagnostics (UDS). Module names are indicative; modules that report their own name show it as well. On electric and hybrid models the battery management (BMS) usually answers too.
+Renault / Dacia (CAN, ±2008+)	Renault / Dacia (CAN, ±2008+)
+Renault en Dacia met CAN-diagnose. Modules antwoorden meestal op adres + 20 (bijv. 745 → 765). Modulenamen zijn een indicatie; modules die hun eigen naam doorgeven tonen die erbij. Oudere modules die alleen Renault-eigen foutcodediensten kennen, worden mogelijk niet gelezen.	Renault and Dacia with CAN diagnostics. Modules usually answer on address + 20 (e.g. 745 → 765). Module names are indicative; modules that report their own name show it as well. Older modules that only know Renault-specific fault code services may not be read.
+Accumanagement (BMS, EV/hybride)	Battery management (BMS, EV/hybrid)
+Remmen / stabiliteit (ABS/ESC)	Brakes / stability (ABS/ESC)
+Stuurbekrachtiging (MDPS)	Power steering (MDPS)
+Remmen / stabiliteit (ABS/ESP)	Brakes / stability (ABS/ESP)
+Stuurbekrachtiging (EPS)	Power steering (EPS)
+Carrosseriemodule (UCH/BCM)	Body control module (UCH/BCM)
+Airbag (SRS)	Airbag (SRS)
+Motor (ECM)	Engine (ECM)

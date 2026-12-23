@@ -131,6 +131,33 @@ namespace OBD2Scanner
             },
             new VehicleProfile
             {
+                Name = "Hyundai / Kia (CAN, ±2010+)",
+                Description = "Hyundai en Kia met CAN-diagnose (UDS). Modulenamen zijn een indicatie; modules die hun eigen naam doorgeven tonen die erbij. " +
+                              "Bij elektrische en hybride modellen antwoordt vaak ook het accumanagement (BMS).",
+                VinPrefixes = new List<string> { "KMH", "KM8", "KNA", "KNC", "KND", "KNE", "TMA", "U5Y", "U6Y", "MAL", "NLH", "5NP", "5NM", "5XY" },
+                Modules = new Dictionary<int, string>
+                {
+                    [0x7E0] = "Motor (ECM)", [0x7E1] = "Automaat (TCM)", [0x7E4] = "Accumanagement (BMS, EV/hybride)",
+                    [0x7D1] = "Remmen / stabiliteit (ABS/ESC)", [0x7D2] = "Airbag (SRS)", [0x7D4] = "Stuurbekrachtiging (MDPS)",
+                    [0x7C6] = "Instrumentenpaneel", [0x7B3] = "Klimaatregeling",
+                },
+                Dids = StandardDids(),
+            },
+            new VehicleProfile
+            {
+                Name = "Renault / Dacia (CAN, ±2008+)",
+                Description = "Renault en Dacia met CAN-diagnose. Modules antwoorden meestal op adres + 20 (bijv. 745 → 765). Modulenamen zijn een indicatie; " +
+                              "modules die hun eigen naam doorgeven tonen die erbij. Oudere modules die alleen Renault-eigen foutcodediensten kennen, worden mogelijk niet gelezen.",
+                VinPrefixes = new List<string> { "VF1", "UU1", "X7L", "KNM" },
+                Modules = new Dictionary<int, string>
+                {
+                    [0x7E0] = "Motor (ECM)", [0x740] = "Remmen / stabiliteit (ABS/ESP)", [0x742] = "Stuurbekrachtiging (EPS)",
+                    [0x743] = "Instrumentenpaneel", [0x744] = "Klimaatregeling", [0x745] = "Carrosseriemodule (UCH/BCM)", [0x752] = "Airbag",
+                },
+                Dids = StandardDids(),
+            },
+            new VehicleProfile
+            {
                 Name = "Ford (HS-CAN + MS-CAN, ±2005+)",
                 Description = "Ford met CAN-diagnose. Eerst de gewone diagnose-CAN (motor, ABS, airbag, stuurbekrachtiging), daarna de MS-CAN op " +
                               "pinnen 3/11 (carrosserie, audio, airco, deuren). MS-CAN alleen met een OBDLink EX of MX+. Modulenamen zijn een indicatie; " +
