@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <!--
     Doel: .NET Framework 4.8. Dat zit standaard in elke Windows 10/11 installatie,
@@ -13,7 +13,7 @@
     <AssemblyName>OBD2Scanner</AssemblyName>
     <RootNamespace>OBD2Scanner</RootNamespace>
     <ApplicationIcon>app.ico</ApplicationIcon>
-    <Version>2.4.0</Version>
+    <Version>2.5.0</Version>
     <Product>OBD Scanner</Product>
     <Copyright>2026</Copyright>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>

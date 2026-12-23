@@ -1323,3 +1323,36 @@ OBD Scanner – foutcodes opgeslagen vóór wissen	OBD Scanner – fault codes s
 Auto:	Car:
 Km-stand:	Odometer:
 Wat:	What:
+module zegt	module says
+geen foutgeheugen	no fault memory
+Geen foutgeheugen: deze module kan geen foutcodes geven (geen storing)	No fault memory: this module cannot report fault codes (not a fault)
+# ---------- VW TP 2.0 ----------
+VW-groep (TP 2.0, ±2004–2012) – experimenteel	VW group (TP 2.0, ±2004–2012) – experimental
+VW, Audi, Seat, Skoda van ±2004–2012 (o.a. Golf 5/6, A3 8P, Passat B6, Octavia 2): de meeste modules via VW TP 2.0 met KWP2000. Elke module geeft zelf zijn naam. Experimenteel: nog niet op een echte auto getest. Werkt het beste met een OBDLink of vLinker.	VW, Audi, Seat, Skoda from ±2004–2012 (e.g. Golf 5/6, A3 8P, Passat B6, Octavia 2): most modules via VW TP 2.0 with KWP2000. Each module reports its own name. Experimental: not yet tested on a real car. Works best with an OBDLink or vLinker.
+VW, Audi, Seat, Skoda met UDS (MQB en nieuwer). Oudere modellen (±2004–2012): kies 'VW-groep (TP 2.0)'.	VW, Audi, Seat, Skoda with UDS (MQB and newer). Older models (±2004–2012): choose 'VW group (TP 2.0)'.
+TP 2.0 – adres {0} ({1} gevonden)	TP 2.0 – address {0} ({1} found)
+{0} module(s) gevonden (TP 2.0)	{0} module(s) found (TP 2.0)
+VAG-module {0}	VAG module {0}
+Kanaal openen mislukt (module antwoordt niet)	Could not open channel (module does not respond)
+Kanaal openen mislukt (module antwoordt niet).	Could not open channel (module does not respond).
+Geen (volledig) antwoord op foutcodes lezen	No (complete) answer to reading fault codes
+Onverwacht antwoord	Unexpected answer
+Geweigerd: {0} (NRC {1})	Refused: {0} (NRC {1})
+Geen bevestiging van de module.	No confirmation from the module.
+TP 2.0-kanaal	TP 2.0 channel
+zenden {0}, ontvangen {1}	send {0}, receive {1}
+Identificatie (1A 9B)	Identification (1A 9B)
+Diagnose-interface van de databus (gateway): geen signaal/communicatie	Data bus diagnostic interface (gateway): no signal/communication
+Spraakbediening: geen signaal/communicatie	Voice control: no signal/communication
+Telefoonmodule: geen signaal/communicatie	Telephone module: no signal/communication
+Radio: geen signaal/communicatie	Radio: no signal/communication
+Instrumentenpaneel: geen signaal/communicatie	Instrument cluster: no signal/communication
+Kentekenplaatverlichting: storing	Licence plate light: faulty
+Achteruitrijlamp links: onderbreking of sluiting naar plus	Left reversing light: open circuit or short to positive
+Stoelverwarming linksvoor: elektrische storing in het circuit	Left front seat heating: electrical fault in circuit
+Functie beperkt door communicatiestoring	Function limited due to communication fault
+Remlichtschakelaar: onplausibel signaal	Brake light switch: implausible signal
+Motorregeling geblokkeerd door startonderbreking (immobilizer)	Engine control blocked by immobilizer
+Voedingsspanning: signaal te laag	Supply voltage: signal too low
+Voedingsspanning klem 30: signaal te laag	Supply voltage terminal 30: signal too low
+VAG-foutcode {0} – zoek op dit nummer voor de omschrijving	VAG fault code {0} – search for this number for the description

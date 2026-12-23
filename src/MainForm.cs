@@ -752,15 +752,17 @@ namespace OBD2Scanner
             foreach (var m in modules)
             {
                 string method = m.Method == null ? "" : $"   [{m.Method}]";
-                var g = new ListViewGroup($"{m.Route}   {Lang.T(m.Name)}{method}   –   {(m.Read ? m.Dtcs.Count + Lang.T(" foutcode(s)") : Lang.T("niet gelezen"))}");
+                string own = string.IsNullOrEmpty(m.SystemName) ? "" : "   (" + Lang.T("module zegt") + ": " + m.SystemName + ")";
+                string count = !m.Read ? Lang.T("niet gelezen") : m.NoDtcMemory ? Lang.T("geen foutgeheugen") : m.Dtcs.Count + Lang.T(" foutcode(s)");
+                var g = new ListViewGroup($"{m.Route}   {Lang.T(m.Name)}{own}{method}   –   {count}");
                 lvModules.Groups.Add(g);
                 if (!m.Read || m.Error != null || m.Dtcs.Count == 0)
                 {
                     var it = new ListViewItem(m.Label, g) { Tag = m };
                     it.SubItems.Add("—");
                     it.SubItems.Add("");
-                    it.SubItems.Add(!m.Read ? "Nog niet gelezen" : m.Error ?? "Geen foutcodes");
-                    it.ForeColor = !m.Read ? Color.DimGray : m.Error != null ? Color.DarkOrange : Color.DarkGreen;
+                    it.SubItems.Add(!m.Read ? "Nog niet gelezen" : m.NoDtcMemory ? "Geen foutgeheugen: deze module kan geen foutcodes geven (geen storing)" : m.Error ?? "Geen foutcodes");
+                    it.ForeColor = !m.Read || m.NoDtcMemory ? Color.DimGray : m.Error != null ? Color.DarkOrange : Color.DarkGreen;
                     lvModules.Items.Add(it);
                     continue;
                 }

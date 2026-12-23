@@ -125,10 +125,32 @@ namespace OBD2Scanner
                 }
             }
 
-            // Time-out: even wachten op een late prompt zodat het volgende commando niet vervuild raakt.
-            Thread.Sleep(200);
-            try { port.DiscardInBuffer(); } catch { }
+            // Time-out: de adapter is mogelijk nog bezig (bijv. blijft hij CAN-berichten ontvangen). Dan zou het
+            // eerste teken van het volgende commando hem onderbreken ("STOPPED") en dat commando zelf verloren gaan,
+            // waarna alles uit de pas loopt. Daarom hier zelf onderbreken en wachten tot de prompt er weer is.
+            Resync();
             throw new TimeoutException("Geen antwoord van de adapter binnen " + timeoutMs + " ms. Ontvangen: " + sb);
+        }
+
+        /// <summary>Lopend commando afbreken met een losse Enter en wachten op de prompt (max. 1,5 s).</summary>
+        private void Resync()
+        {
+            try
+            {
+                port.Write("\r");
+                var sw = Stopwatch.StartNew();
+                var buf = new byte[512];
+                while (sw.ElapsedMilliseconds < 1500)
+                {
+                    int n = port.BytesToRead;
+                    if (n == 0) { Thread.Sleep(5); continue; }
+                    n = port.Read(buf, 0, Math.Min(buf.Length, n));
+                    if (Array.IndexOf(buf, (byte)'>', 0, n) >= 0) break;
+                }
+                Thread.Sleep(50);
+                port.DiscardInBuffer();
+            }
+            catch (TimeoutException) { }
         }
 
         public string Monitor(string command, int ms)
@@ -211,6 +233,7 @@ namespace OBD2Scanner
             string c = command.Replace(" ", "").ToUpperInvariant();
             string resp;
             if (c.StartsWith("AT")) resp = HandleAt(c);
+            else if (!caf) resp = HandleTp20(c);
             else
             {
                 // Testhulp: nabootsen van een adapter die na een aantal vragen vastloopt (bus-off) tot ATZ.
@@ -227,6 +250,76 @@ namespace OBD2Scanner
         private readonly List<(string Code, byte Ftb, byte Status)> srsCodes =
             new List<(string, byte, byte)> { ("B0001", 0x1A, 0x09), ("B1650", 0x00, 0x08) };    // UDS 19 02
         private readonly List<string> meterCodes = new List<string> { "U0100" };               // KWP 18
+
+        // ---- VW TP 2.0 (ruwe CAN-frames, ATCAF0) ----
+        private bool caf = true;
+        private int tpDest = -1, tpTxSeq;
+        private readonly Queue<List<string>> tpPending = new Queue<List<string>>();
+        private readonly Dictionary<int, List<(byte Hi, byte Lo, byte St)>> vagCodes = new Dictionary<int, List<(byte, byte, byte)>>
+        {
+            [0x01] = new List<(byte, byte, byte)>(),
+            [0x09] = new List<(byte, byte, byte)> { (0x05, 0xEE, 0x24), (0x05, 0xE0, 0x24), (0x05, 0x13, 0x24) },
+            [0x1F] = new List<(byte, byte, byte)> { (0x05, 0x13, 0x24) },
+        };
+        private static readonly Dictionary<int, string> VagNames = new Dictionary<int, string>
+        {
+            [0x01] = "03G906021AB R4 2,0L EDC G000SG 5512", [0x09] = "1K0937049N BCM PQ35 H32 0101", [0x1F] = "1K0907530AA J533 Gateway H07 0110",
+        };
+
+        private string HandleTp20(string c)
+        {
+            byte[] b;
+            try { b = Enumerable.Range(0, c.Length / 2).Select(i => Convert.ToByte(c.Substring(i * 2, 2), 16)).ToArray(); } catch { return "?"; }
+            if (b.Length == 0) return "?";
+            if (header == 0x200)
+            {
+                int dest = b[0];
+                if (b.Length == 7 && b[1] == 0xC0 && vagCodes.ContainsKey(dest)) { tpDest = dest; tpTxSeq = 0; tpPending.Clear(); return $"{0x200 + dest:X3} 00 D0 00 03 40 07 01"; }
+                return "NO DATA";
+            }
+            if (header != 0x740 || tpDest < 0) return "NO DATA";
+            if (b[0] == 0xA0 || b[0] == 0xA3) return "300 A1 0F 8A FF 4A FF";
+            if (b[0] == 0xA8) { tpDest = -1; return "300 A8"; }
+            int op = b[0] >> 4;
+            if (op == 0xB || op == 0x9) return tpPending.Count > 0 ? string.Join("\r", tpPending.Dequeue()) : "NO DATA";
+            if (op != 1 || b.Length < 3) return "NO DATA";
+            int len = (b[1] << 8) | b[2];
+            var resp = Tp20Kwp(b.Skip(3).Take(len).ToArray());
+            // Antwoord in blokken van 2 frames, zodat de bevestigingen (ACK) echt nodig zijn.
+            var data = new List<byte> { (byte)(resp.Length >> 8), (byte)resp.Length }; data.AddRange(resp);
+            var chunks = new List<byte[]>();
+            for (int i = 0; i < data.Count; i += 7) chunks.Add(data.Skip(i).Take(7).ToArray());
+            var blocks = new List<List<string>>(); var cur = new List<string>();
+            for (int i = 0; i < chunks.Count; i++)
+            {
+                bool last = i == chunks.Count - 1, endOfBlock = cur.Count == 1;
+                int fop = last ? 1 : endOfBlock ? 0 : 2;
+                cur.Add("300 " + string.Join(" ", new[] { (byte)((fop << 4) | tpTxSeq) }.Concat(chunks[i]).Select(x => x.ToString("X2"))));
+                tpTxSeq = (tpTxSeq + 1) & 0x0F;
+                if (last || endOfBlock) { blocks.Add(cur); cur = new List<string>(); }
+            }
+            var first = new List<string> { $"300 B{((b[0] & 0x0F) + 1) & 0x0F:X1}" };
+            first.AddRange(blocks[0]);
+            foreach (var blk in blocks.Skip(1)) tpPending.Enqueue(blk);
+            return string.Join("\r", first);
+        }
+
+        private byte[] Tp20Kwp(byte[] k)
+        {
+            if (k.Length >= 2 && k[0] == 0x10) return new byte[] { 0x50, k[1] };
+            if (k.Length >= 1 && k[0] == 0x18)
+            {
+                var m = new List<byte> { 0x58, (byte)vagCodes[tpDest].Count };
+                foreach (var d in vagCodes[tpDest]) m.AddRange(new[] { d.Hi, d.Lo, d.St });
+                return m.ToArray();
+            }
+            if (k.Length >= 1 && k[0] == 0x14) { vagCodes[tpDest].Clear(); return new byte[] { 0x54, 0xFF, 0x00 }; }
+            if (k.Length >= 2 && k[0] == 0x1A && k[1] == 0x9B)
+            {
+                var m = new List<byte> { 0x5A, 0x9B }; m.AddRange(Encoding.ASCII.GetBytes(VagNames[tpDest])); return m.ToArray();
+            }
+            return new byte[] { 0x7F, k.Length > 0 ? k[0] : (byte)0, 0x11 };
+        }
 
         // ---- BMW/Mini via gateway 6F1 + extended addressing ----
         private int? cea;
@@ -311,8 +404,10 @@ namespace OBD2Scanner
             if (c.StartsWith("ATCEA")) { cea = c.Length > 5 ? Convert.ToInt32(c.Substring(5), 16) : (int?)null; return "OK"; }
             switch (c)
             {
-                case "ATD": echo = true; headers = false; header = 0x7DF; cea = null; return "OK";
-                case "ATZ": echo = true; headers = false; spaces = true; header = 0x7DF; cea = null; stuck = false; obdRequests = 0; return "\rELM327 v1.5 (demo)";
+                case "ATD": echo = true; headers = false; header = 0x7DF; cea = null; caf = true; return "OK";
+                case "ATZ": echo = true; headers = false; spaces = true; header = 0x7DF; cea = null; caf = true; stuck = false; obdRequests = 0; return "\rELM327 v1.5 (demo)";
+                case "ATCAF0": caf = false; return "OK";
+                case "ATCAF1": caf = true; return "OK";
                 case "ATI": return "ELM327 v1.5 (demo)";
                 case "AT@1": return "OBDII to RS232 Interpreter (demo)";
                 case "ATE0": echo = false; return "OK";

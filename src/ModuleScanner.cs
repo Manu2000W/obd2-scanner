@@ -27,9 +27,15 @@ namespace OBD2Scanner
         public List<ModuleDtc> Dtcs { get; } = new List<ModuleDtc>();
         public string Error { get; set; }
         public bool Read { get; set; }
-        public string AddressText => Extended ? Address.ToString("X2") : Address.ToString("X3");
+        /// <summary>Module antwoordt, maar kent geen enkele dienst om foutcodes te lezen (bijv. 7F1 bij een Mazda 3). Geen leesfout.</summary>
+        public bool NoDtcMemory { get; set; }
+        /// <summary>Naam die de module zelf doorgeeft (UDS 22 F197), bijv. om voorste en achterste BCM te onderscheiden.</summary>
+        public string SystemName { get; set; }
+        /// <summary>VW TP 2.0: Address is het logische adres (bv. 01 = motor); RequestId/ResponseId het laatst gebruikte kanaal.</summary>
+        public bool Tp20 { get; set; }
+        public string AddressText => Extended || Tp20 ? Address.ToString("X2") : Address.ToString("X3");
         public string Label => $"{AddressText}  {Name}";
-        public string Route => Extended ? $"{RequestId:X3}/{Address:X2} → {ResponseId:X3}" : $"{RequestId:X3} → {ResponseId:X3}";
+        public string Route => Tp20 ? $"TP2.0 {Address:X2}" : Extended ? $"{RequestId:X3}/{Address:X2} → {ResponseId:X3}" : $"{RequestId:X3} → {ResponseId:X3}";
     }
 
     /// <summary>
@@ -81,6 +87,7 @@ namespace OBD2Scanner
         // ------------------------------------------------------------------
         public async Task<List<EcuModule>> ScanAsync(bool onlyKnown, IProgress<(int Done, int Total, string Text)> progress, CancellationToken ct)
         {
+            if (Profile.IsTp20) return await ScanTp20Async(onlyKnown, progress, ct);
             var found = new Dictionary<int, EcuModule>();
             List<int> addrs = onlyKnown && Profile.Modules.Count > 0
                 ? Profile.Modules.Keys.OrderBy(a => a).ToList()
@@ -130,6 +137,13 @@ namespace OBD2Scanner
                     foreach (string probe in Profile.IsBmw ? new[] { "3E00", "3E01" } : new[] { "3E00" })
                     {
                         string raw = await elm.SendAsync(probe, 1500);
+                        if (raw.Trim().Equals("TIMEOUT", StringComparison.OrdinalIgnoreCase))
+                        {
+                            // Adapter bleef hangen (gezien bij een Mercedes Vito en een Mazda 3 met OBDLink EX, direct na het
+                            // meeluisteren). De verbinding heeft hem al onderbroken; header opnieuw zetten en dit adres nog één keer.
+                            await elm.SendAsync(Profile.IsBmw ? $"ATCEA{a:X2}" : $"ATSH{a:X3}", 1500);
+                            raw = await elm.SendAsync(probe, 1500);
+                        }
                         if (raw.ToUpperInvariant().Contains("CAN ERROR"))
                         {
                             // Eén losse CAN ERROR komt voor; blijft het, dan is de adapter vastgelopen (bus-off; gezien bij een Mazda 3 met OBDLink EX):
@@ -210,6 +224,106 @@ namespace OBD2Scanner
             }
         }
 
+        // ------------------------------------------------------------------
+        //  VW TP 2.0 (VW/Audi/Seat/Skoda ±2004–2012)
+        // ------------------------------------------------------------------
+        private async Task<List<EcuModule>> ScanTp20Async(bool onlyKnown, IProgress<(int Done, int Total, string Text)> progress, CancellationToken ct)
+        {
+            var found = new List<EcuModule>();
+            // Altijd alle adressen: de adressen per model verschillen, en elke module geeft zelf zijn naam (±15–20 s).
+            List<int> addrs = Enumerable.Range(Profile.ScanFrom, Math.Max(0, Profile.ScanTo - Profile.ScanFrom + 1)).ToList();
+            var tp = new VwTp20(elm);
+            try
+            {
+                await tp.PrepareAsync();
+                for (int i = 0; i < addrs.Count; i++)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    int a = addrs[i];
+                    progress?.Report((i, addrs.Count, $"TP 2.0 – adres {a:X2} ({found.Count} gevonden)"));
+                    if (!await tp.OpenAsync(a)) continue;
+                    var m = new EcuModule { Address = a, Tp20 = true, RequestId = tp.TxId, ResponseId = tp.RxId, Name = Profile.ModuleName(a), Method = "TP2.0" };
+                    // De module zegt zelf hoe hij heet (onderdeelnummer + naam), bv. "1K0907530AA J533 Gateway".
+                    try { m.SystemName = VwTp20.IdentText(await tp.RequestAsync(0x1A, 0x9B)); } catch (TimeoutException) { }
+                    await tp.CloseAsync();
+                    if (m.Name == "Onbekende module") m.Name = "VAG-module " + a.ToString("X2");
+                    found.Add(m);
+                }
+                progress?.Report((addrs.Count, addrs.Count, $"{found.Count} module(s) gevonden (TP 2.0)"));
+            }
+            finally
+            {
+                await tp.CloseAsync();
+                await elm.RestoreSessionAsync();
+            }
+            return found;
+        }
+
+        private async Task ReadTp20Async(VwTp20 tp, EcuModule m)
+        {
+            m.Dtcs.Clear();
+            m.Error = null;
+            m.Read = true;
+            try
+            {
+                if (!await tp.OpenAsync(m.Address)) { m.Error = "Kanaal openen mislukt (module antwoordt niet)"; return; }
+                m.RequestId = tp.TxId; m.ResponseId = tp.RxId;
+                await tp.RequestAsync(0x10, 0x89);                     // VAG-diagnosesessie
+                var p = await tp.RequestAsync(0x18, 0x02, 0xFF, 0x00);  // readDiagnosticTroubleCodesByStatus
+                if (p == null) { m.Error = "Geen (volledig) antwoord op foutcodes lezen"; return; }
+                if (p.Length >= 3 && p[0] == 0x7F) { m.Error = $"{ObdService.NrcText(p[2])}, NRC {p[2]:X2}"; return; }
+                if (p[0] != 0x58) { m.Error = "Onverwacht antwoord"; return; }
+                for (int i = 2; i + 2 < p.Length; i += 3)
+                {
+                    if ((p[i] | p[i + 1]) == 0 || (p[i] == 0xFF && p[i + 1] == 0xFF)) continue;   // FFFF = "geen fouten"
+                    string code = VwTp20.Code(p[i], p[i + 1]);
+                    AddDtc(m, code, $"status {p[i + 2]:X2}", Lookup(code) ?? VwTp20.Describe(code));
+                }
+                if (string.IsNullOrEmpty(m.SystemName))
+                    try { m.SystemName = VwTp20.IdentText(await tp.RequestAsync(0x1A, 0x9B)); } catch (TimeoutException) { }
+            }
+            finally { await tp.CloseAsync(); }
+        }
+
+        private async Task<(bool Ok, string Message)> ClearTp20Async(EcuModule m)
+        {
+            var tp = new VwTp20(elm);
+            try
+            {
+                await tp.PrepareAsync();
+                if (!await tp.OpenAsync(m.Address)) return (false, "Kanaal openen mislukt (module antwoordt niet).");
+                await tp.RequestAsync(0x10, 0x89);
+                var p = await tp.RequestAsync(0x14, 0xFF, 0x00);
+                if (p != null && p.Length >= 1 && p[0] == 0x54) return (true, "Gewist.");
+                return (false, p != null && p.Length >= 3 && p[0] == 0x7F ? $"Geweigerd: {ObdService.NrcText(p[2])} (NRC {p[2]:X2})" : "Geen bevestiging van de module.");
+            }
+            finally
+            {
+                await tp.CloseAsync();
+                await elm.RestoreSessionAsync();
+            }
+        }
+
+        private async Task<List<(string Name, string Value)>> InfoTp20Async(EcuModule m)
+        {
+            var result = new List<(string, string)>();
+            var tp = new VwTp20(elm);
+            try
+            {
+                await tp.PrepareAsync();
+                if (!await tp.OpenAsync(m.Address)) return result;
+                result.Add(("TP 2.0-kanaal", $"zenden {tp.TxId:X3}, ontvangen {tp.RxId:X3}"));
+                string id = VwTp20.IdentText(await tp.RequestAsync(0x1A, 0x9B));
+                if (id.Length > 0) result.Add(("Identificatie (1A 9B)", id));
+            }
+            finally
+            {
+                await tp.CloseAsync();
+                await elm.RestoreSessionAsync();
+            }
+            return result;
+        }
+
         private async Task SelectAsync(EcuModule m)
         {
             // Vaste, ruime wachttijd (ATAT0 + ATST C8 = 800 ms, opnieuw na elk ontvangen frame): modules achter een
@@ -245,12 +359,22 @@ namespace OBD2Scanner
             int readRecoveries = 0;
             try
             {
+                bool tp20Ready = false;
                 for (int i = 0; i < list.Count; i++)
                 {
                     ct.ThrowIfCancellationRequested();
                     progress?.Report((i, list.Count, "Foutcodes lezen: " + list[i].Label));
+                    if (list[i].Tp20)
+                    {
+                        var tp = new VwTp20(elm);
+                        if (!tp20Ready) { await tp.PrepareAsync(); tp20Ready = true; }
+                        await ReadTp20Async(tp, list[i]);
+                        continue;
+                    }
+                    if (tp20Ready) { await elm.RestoreSessionAsync(); tp20Ready = false; }
                     await SelectAsync(list[i]);
                     await ReadOneAsync(list[i]);
+                    if (list[i].SystemName == null && list[i].Error == null) list[i].SystemName = await ReadSystemNameAsync(list[i]);
 
                     // Adapter vastgelopen ('CAN ERROR')? Herstarten en deze module nog één keer lezen.
                     if ((list[i].Error ?? "").ToUpperInvariant().Contains("CAN ERROR") && readRecoveries < MaxRecoveries)
@@ -274,11 +398,25 @@ namespace OBD2Scanner
             }
         }
 
+        /// <summary>Systeemnaam die de module zelf doorgeeft (UDS 22 F197), of "" als hij die niet kent.</summary>
+        private async Task<string> ReadSystemNameAsync(EcuModule m)
+        {
+            try
+            {
+                var p = (await QueryAsync(m, "22F197", 1500)).FirstPayload(0x62, 0xF1, 0x97);
+                if (p == null || p.Length <= 3) return "";
+                string s = new string(p.Skip(3).Where(b => b >= 0x20 && b < 0x7F).Select(b => (char)b).ToArray()).Trim();
+                return s.Length >= 2 ? s : "";
+            }
+            catch (TimeoutException) { return ""; }
+        }
+
         private async Task ReadOneAsync(EcuModule m)
         {
             m.Dtcs.Clear();
             m.Error = null;
             m.Read = true;
+            if (m.NoDtcMemory) return;
 
             // 1) UDS: ReadDTCInformation, reportDTCByStatusMask
             if (m.Method == null || m.Method == "UDS")
@@ -341,7 +479,12 @@ namespace OBD2Scanner
                         AddDtc(m, code, kind, Lookup(code) ?? DtcDatabase.Describe(code));
                     }
                 }
-                if (!any && mode == "03") { m.Error = "Leesmethode niet herkend (" + Why(r) + ")"; return; }
+                if (!any && mode == "03")
+                {
+                    // Alle leesdiensten geweigerd met "service niet ondersteund": de module heeft geen foutgeheugen.
+                    if (r.NegativeCode == 0x11) { m.NoDtcMemory = true; m.Method = null; return; }
+                    m.Error = "Leesmethode niet herkend (" + Why(r) + ")"; return;
+                }
             }
             m.Method = "OBD";
         }
@@ -361,6 +504,7 @@ namespace OBD2Scanner
         public async Task<(bool Ok, string Message)> ClearDtcsAsync(EcuModule m)
         {
             if (m.Method == null) return (false, "Lees eerst de foutcodes van deze module.");
+            if (m.Tp20) return await ClearTp20Async(m);
             try
             {
                 await SelectAsync(m);
@@ -384,6 +528,7 @@ namespace OBD2Scanner
         public async Task<List<(string Name, string Value)>> ReadInfoAsync(EcuModule m)
         {
             var result = new List<(string, string)>();
+            if (m.Tp20) return await InfoTp20Async(m);
             try
             {
                 await SelectAsync(m);

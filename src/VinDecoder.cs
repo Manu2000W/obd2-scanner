@@ -118,6 +118,29 @@ namespace OBD2Scanner
             return info;
         }
 
+        /// <summary>VW-groep-modellen op platforms met VW TP 2.0-diagnose (PQ25/PQ35/PQ46 e.d., ±2004–2012).</summary>
+        private static readonly HashSet<string> Tp20Models = new HashSet<string>
+        {
+            "8P", "8J", "1K", "5K", "5M", "1T", "3C", "1Z", "5J", "1P", "5P", "1F", "3T", "13", "2K", "7H", "7E", "5N", "7N", "6R", "6J", "5L", "1Q", "5C",
+        };
+
+        /// <summary>
+        /// True voor een VW/Audi/Seat/Skoda uit ±2004–2012 waarvan de meeste modules alleen via VW TP 2.0 bereikbaar zijn
+        /// (modelcode op positie 7–8, modeljaar op positie 10 t/m 2012).
+        /// </summary>
+        public static bool IsVagTp20Era(string vin)
+        {
+            vin = (vin ?? "").Trim().ToUpperInvariant();
+            if (vin.Length != 17) return false;
+            if (!new[] { "WVW", "WV1", "WV2", "WVG", "WAU", "WUA", "TMB", "VSS", "TRU" }.Contains(vin.Substring(0, 3))) return false;
+            if (!Tp20Models.Contains(vin.Substring(6, 2))) return false;
+            int yi = YearChars.IndexOf(vin[9]);
+            if (yi < 0) return false;
+            int y = 1980 + yi, maxYear = DateTime.Now.Year + 1;
+            while (y + 30 <= maxYear) y += 30;
+            return y >= 2003 && y <= 2012;
+        }
+
         /// <summary>
         /// Het jaar dat oudere versies van de app (t/m 2.3.0) uit positie 10 haalden, ongeacht het land.
         /// Gebruikt om automatisch ingevulde, onbetrouwbare bouwjaren in 'Mijn auto's' op te ruimen.

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.IO;
 using System.Net.Sockets;
@@ -128,9 +128,29 @@ namespace OBD2Scanner
                     sb.Append(c);
                 }
             }
-            Thread.Sleep(200);
-            try { Drain(); } catch { }
+            Resync();   // zie SerialLink: lopend commando afbreken, anders loopt alles daarna uit de pas
             throw new TimeoutException("Geen antwoord van de adapter binnen " + timeoutMs + " ms. Ontvangen: " + sb);
+        }
+
+        private void Resync()
+        {
+            try
+            {
+                Write("\r");
+                var sw = Stopwatch.StartNew();
+                var buf = new byte[512];
+                while (sw.ElapsedMilliseconds < 1500)
+                {
+                    int n = client.Available;
+                    if (n == 0) { Thread.Sleep(5); continue; }
+                    n = stream.Read(buf, 0, Math.Min(buf.Length, n));
+                    if (Array.IndexOf(buf, (byte)'>', 0, n) >= 0) break;
+                }
+                Thread.Sleep(50);
+                Drain();
+            }
+            catch (IOException) { }
+            catch (SocketException) { }
         }
 
         public string Monitor(string command, int ms)

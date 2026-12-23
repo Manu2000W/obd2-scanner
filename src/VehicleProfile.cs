@@ -41,6 +41,8 @@ namespace OBD2Scanner
         public string SourceFile { get; set; }
 
         public bool IsBmw => Addressing.Equals("bmw", StringComparison.OrdinalIgnoreCase);
+        /// <summary>VW TP 2.0 (VW/Audi/Seat/Skoda ±2004–2012): kanalen via CAN-ID 200, KWP2000 erbovenop.</summary>
+        public bool IsTp20 => Addressing.Equals("vwtp20", StringComparison.OrdinalIgnoreCase);
         public bool HexCodes => CodeFormat.Equals("hex", StringComparison.OrdinalIgnoreCase);
         public override string ToString() => Lang.T(Name);
 
@@ -128,13 +130,24 @@ namespace OBD2Scanner
             new VehicleProfile
             {
                 Name = "VW-groep (UDS, ±2012+)",
-                Description = "VW, Audi, Seat, Skoda met UDS (MQB en nieuwer). Oudere VAG met TP2.0 wordt niet ondersteund.",
+                Description = "VW, Audi, Seat, Skoda met UDS (MQB en nieuwer). Oudere modellen (±2004–2012): kies 'VW-groep (TP 2.0)'.",
                 VinPrefixes = new List<string> { "WVW", "WV1", "WV2", "WAU", "WUA", "TMB", "VSS", "TRU" },
                 Modules = new Dictionary<int, string>
                 {
                     [0x7E0] = "Motor", [0x7E1] = "Transmissie", [0x710] = "Gateway", [0x713] = "Remmen / ABS",
                     [0x714] = "Instrumentenpaneel", [0x715] = "Airbag",
                 },
+                Dids = StandardDids(),
+            },
+            new VehicleProfile
+            {
+                Name = "VW-groep (TP 2.0, ±2004–2012) – experimenteel",
+                Description = "VW, Audi, Seat, Skoda van ±2004–2012 (o.a. Golf 5/6, A3 8P, Passat B6, Octavia 2): de meeste modules via VW TP 2.0 met KWP2000. " +
+                              "Elke module geeft zelf zijn naam. Experimenteel: nog niet op een echte auto getest. Werkt het beste met een OBDLink of vLinker.",
+                Addressing = "vwtp20",
+                ScanFrom = 0x01, ScanTo = 0x7F,
+                Modules = new Dictionary<int, string> { [0x01] = "Motor" },
+                CodeFormat = "vag",
                 Dids = StandardDids(),
             },
         };
@@ -232,6 +245,8 @@ namespace OBD2Scanner
         {
             if (string.IsNullOrWhiteSpace(vin)) return null;
             vin = vin.Trim().ToUpperInvariant();
+            // VW-groep van vóór ±2013 (PQ35/PQ46 e.d.): de meeste modules alleen via TP 2.0.
+            if (VinDecoder.IsVagTp20Era(vin) && profiles.FirstOrDefault(p => p.IsTp20) is VehicleProfile tp20) return tp20;
             return profiles
                 .SelectMany(p => p.VinPrefixes.Select(v => (p, v: v.ToUpperInvariant())))
                 .Where(x => x.v.Length > 0 && vin.StartsWith(x.v))
