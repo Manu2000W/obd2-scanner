@@ -1422,3 +1422,11 @@ Parkeerhulp	Parking aid
 Telefoon	Telephone
 CAN-gateway	CAN gateway
 Stoelverwarming	Seat heating
+# ---------- 29-bit CAN ----------
+Fiat / Alfa Romeo / Jeep (11- en 29-bit CAN)	Fiat / Alfa Romeo / Jeep (11- and 29-bit CAN)
+Fiat, Alfa Romeo, Lancia, Jeep en Chrysler (FCA). Eerst de gewone 11-bit adressen, daarna de 29-bit diagnoseadressen (18 DA xx F1, ±40 s extra). Modulenamen zijn een indicatie; modules die hun eigen naam doorgeven tonen die erbij.	Fiat, Alfa Romeo, Lancia, Jeep and Chrysler (FCA). First the normal 11-bit addresses, then the 29-bit diagnostic addresses (18 DA xx F1, ±40 s extra). Module names are indicative; modules that report their own name show it as well.
+29-bit – adres {0} ({1} gevonden)	29-bit – address {0} ({1} found)
+29-bit CAN doorzocht: {0} module(s).	29-bit CAN searched: {0} module(s).
+29-bit zoeken gestopt bij adres {0}: de adapter meldt CAN ERROR.	29-bit search stopped at address {0}: the adapter reports CAN ERROR.
+Carrosseriemodule (BCM/BSI)	Body control module (BCM/BSI)
+Airbag (ORC)	Airbag (ORC)

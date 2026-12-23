@@ -365,6 +365,32 @@ namespace OBD2Scanner
         private bool msBus;
         private readonly List<(string Code, byte Ftb, byte Status)> gemCodes = new List<(string, byte, byte)> { ("B1342", 0x00, 0x08) };
 
+        // ---- 29-bit CAN (18 DA xx F1), bijv. Fiat ----
+        private bool can29;
+        private int resp29 = -1;
+        private readonly List<(string Code, byte Ftb, byte Status)> bsiCodes = new List<(string, byte, byte)> { ("B1A00", 0x00, 0x09) };
+
+        private string Handle29(string c)
+        {
+            int t = (header >> 8) & 0xFF;
+            if (t != 0x10 && t != 0x40) return "NO DATA";
+            resp29 = t;
+            try
+            {
+                if (c == "3E00") return Frame(new byte[] { 0x7E, 0x00 });
+                if (c.StartsWith("1902"))
+                {
+                    var msg = new List<byte> { 0x59, 0x02, 0xFF };
+                    if (t == 0x40) foreach (var d in bsiCodes) { msg.AddRange(DtcBytes(d.Code)); msg.Add(d.Ftb); msg.Add(d.Status); }
+                    return Frame(msg.ToArray());
+                }
+                if (c == "14FFFFFF") { if (t == 0x40) bsiCodes.Clear(); return Frame(new byte[] { 0x54 }); }
+                if (c == "22F197") { var m = new List<byte> { 0x62, 0xF1, 0x97 }; m.AddRange(Encoding.ASCII.GetBytes(t == 0x40 ? "BSI" : "ECM")); return Frame(m.ToArray()); }
+                return Frame(new byte[] { 0x7F, Convert.ToByte(c.Substring(0, 2), 16), 0x11 });
+            }
+            finally { resp29 = -1; }
+        }
+
         private string HandleMsModule(string c)
         {
             respId = header + 8;
@@ -426,7 +452,11 @@ namespace OBD2Scanner
             if (c == "STDI") return Stn ? "OBDLink EX r2.7.1 (demo)" : "?";
             if (c == "STP53") { if (!Stn) return "?"; msBus = true; return "OK"; }
             if (c == "STP33") { if (!Stn) return "?"; msBus = false; return "OK"; }
-            if (c.StartsWith("ATTP") || c.StartsWith("ATSP") || c == "ATZ") msBus = false;
+            if (c.StartsWith("ATTP") || c.StartsWith("ATSP") || c == "ATZ")
+            {
+                msBus = false;
+                can29 = c == "ATSP7" || c == "ATSP9" || c == "ATTP7" || c == "ATTP9";
+            }
             if (c.StartsWith("ATSH")) { try { header = Convert.ToInt32(c.Substring(4), 16); } catch { return "?"; } return "OK"; }
             if (c.StartsWith("ATCEA")) { cea = c.Length > 5 ? Convert.ToInt32(c.Substring(5), 16) : (int?)null; return "OK"; }
             switch (c)
@@ -458,6 +488,7 @@ namespace OBD2Scanner
             byte mode;
             try { mode = Convert.ToByte(c.Substring(0, 2), 16); } catch { return "?"; }
             respId = 0x7E8;
+            if (can29) return Handle29(c);
             if (msBus) return HandleMsModule(c);
             if (header == 0x6F1 && cea.HasValue) return HandleBmw(c);
             if (header != 0x7DF)
@@ -563,6 +594,8 @@ namespace OBD2Scanner
                 bmwFrame = false;
                 try { return Frame(withAddr.ToArray()); } finally { bmwFrame = true; }
             }
+            if (resp29 >= 0 && headers && payload.Length <= 7)
+                return $"18 DA F1 {resp29:X2} {payload.Length:X2} " + Hex(payload);
             if (payload.Length <= 7)
                 return (headers ? respId.ToString("X3") + " " + payload.Length.ToString("X2") + (spaces ? " " : "") : "") + Hex(payload);
 

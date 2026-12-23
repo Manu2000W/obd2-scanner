@@ -35,9 +35,11 @@ namespace OBD2Scanner
         public bool Tp20 { get; set; }
         /// <summary>"MS" = Ford MS-CAN (125 kbit/s, OBD-pinnen 3/11, alleen met een STN-adapter zoals de OBDLink EX/MX+).</summary>
         public string Bus { get; set; }
-        public string AddressText => Extended || Tp20 ? Address.ToString("X2") : Address.ToString("X3");
+        /// <summary>29-bit CAN (ISO 15765-4 normal fixed): verzoek 18 DA xx F1, antwoord 18 DA F1 xx; Address = xx.</summary>
+        public bool Can29 { get; set; }
+        public string AddressText => Extended || Tp20 || Can29 ? Address.ToString("X2") : Address.ToString("X3");
         public string Label => $"{AddressText}  {Name}";
-        public string Route => Tp20 ? $"TP2.0 {Address:X2}" : Bus == "MS" ? $"MS-CAN {RequestId:X3} → {ResponseId:X3}" : Extended ? $"{RequestId:X3}/{Address:X2} → {ResponseId:X3}" : $"{RequestId:X3} → {ResponseId:X3}";
+        public string Route => Can29 ? $"29-bit 18DA{Address:X2}F1 → 18DAF1{Address:X2}" : Tp20 ? $"TP2.0 {Address:X2}" : Bus == "MS" ? $"MS-CAN {RequestId:X3} → {ResponseId:X3}" : Extended ? $"{RequestId:X3}/{Address:X2} → {ResponseId:X3}" : $"{RequestId:X3} → {ResponseId:X3}";
     }
 
     /// <summary>
@@ -97,6 +99,7 @@ namespace OBD2Scanner
         {
             if (Profile.IsTp20) return await ScanTp20Async(onlyKnown, progress, ct);
             var list = await ScanBusAsync(onlyKnown, progress, ct, null);
+            if (Profile.Can29 && !Profile.IsBmw) list.AddRange(await Scan29Async(progress, ct));
             if (Profile.MsCan && !Profile.IsBmw)
             {
                 if (!elm.IsStn)
@@ -360,8 +363,85 @@ namespace OBD2Scanner
             return result;
         }
 
+        // ------------------------------------------------------------------
+        //  29-bit CAN (18 DA xx F1)
+        // ------------------------------------------------------------------
+        private string Protocol29 => elm.ProtocolNumber == "8" || elm.ProtocolNumber == "9" ? "9" : "7";
+
+        private async Task<List<EcuModule>> Scan29Async(IProgress<(int Done, int Total, string Text)> progress, CancellationToken ct)
+        {
+            var found = new List<EcuModule>();
+            // Alleen fysieke diagnoseadressen; F1–FF zijn testers/functioneel.
+            var targets = Enumerable.Range(0x00, 0xF1).Select(i => (byte)i).ToList();
+            try
+            {
+                foreach (var cmd in new[] { "ATM0", "ATSP" + Protocol29, "ATH1", "ATAT0", "ATST19", "ATCP18", "ATCF18DAF100", "ATCM1FFFFF00" })
+                    await elm.SendAsync(cmd, 1500);
+                for (int i = 0; i < targets.Count; i++)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    byte t = targets[i];
+                    progress?.Report((i, targets.Count, $"29-bit – adres {t:X2} ({found.Count} gevonden)"));
+                    await elm.SendAsync($"ATSHDA{t:X2}F1", 1500);
+                    await Task.Delay(20, ct);
+                    string raw = await elm.SendAsync("3E00", 1500);
+                    if (raw.Trim().Equals("TIMEOUT", StringComparison.OrdinalIgnoreCase)) raw = await elm.SendAsync("3E00", 1500);
+                    if (raw.ToUpperInvariant().Contains("CAN ERROR"))
+                    {
+                        Notes.Add($"29-bit zoeken gestopt bij adres {t:X2}: de adapter meldt CAN ERROR.");
+                        break;
+                    }
+                    foreach (var (src, payload) in Parse29(raw))
+                    {
+                        bool ok = payload.Length >= 1 && (payload[0] == 0x7E || (payload.Length >= 2 && payload[0] == 0x7F && payload[1] == 0x3E));
+                        if (!ok || src != t || found.Any(f => f.Address == t)) continue;
+                        found.Add(new EcuModule
+                        {
+                            Address = t, Can29 = true, RequestId = 0x18DA00F1 | (t << 8), ResponseId = 0x18DAF100 | t,
+                            Name = Profile.Modules29.TryGetValue(t, out var n) ? n : "Onbekende module",
+                        });
+                    }
+                }
+                Notes.Add($"29-bit CAN doorzocht: {found.Count} module(s).");
+            }
+            finally
+            {
+                await elm.RestoreSessionAsync();
+            }
+            return found;
+        }
+
+        /// <summary>Antwoordregels met 29-bit kop ("18 DA F1 40 02 7E 00"): bronadres en single-frame-data.</summary>
+        public static IEnumerable<(byte Source, byte[] Payload)> Parse29(string raw)
+        {
+            foreach (var line in raw.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var t = line.Trim().Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+                if (t.Length < 6 || !t[0].Equals("18", StringComparison.OrdinalIgnoreCase) || !t[1].Equals("DA", StringComparison.OrdinalIgnoreCase)
+                    || !t[2].Equals("F1", StringComparison.OrdinalIgnoreCase)) continue;
+                byte src, pci;
+                try { src = Convert.ToByte(t[3], 16); pci = Convert.ToByte(t[4], 16); } catch { continue; }
+                if ((pci & 0xF0) != 0) continue;
+                var bytes = new List<byte>();
+                for (int k = 5; k < t.Length && bytes.Count < (pci & 0x0F); k++)
+                {
+                    try { bytes.Add(Convert.ToByte(t[k], 16)); } catch { break; }
+                }
+                yield return (src, bytes.ToArray());
+            }
+        }
+
         private async Task SelectAsync(EcuModule m)
         {
+            if (m.Can29)
+            {
+                foreach (var cmd in new[] { "ATM0", "ATSP" + Protocol29, "ATH0", "ATAT0", "ATSTC8", "ATCP18", $"ATSHDA{m.Address:X2}F1", $"ATCRA18DAF1{m.Address:X2}",
+                                            $"ATFCSH18DA{m.Address:X2}F1", "ATFCSD300000", "ATFCSM1" })
+                    await elm.SendAsync(cmd, 1500);
+                return;
+            }
+            // Na een 29-bit-module terug naar het gewone protocol (ATTP slaat niets op in de adapter).
+            if (Profile.Can29) await elm.SendAsync("ATTP" + elm.ProtocolNumber, 1500);
             // Vaste, ruime wachttijd (ATAT0 + ATST C8 = 800 ms, opnieuw na elk ontvangen frame): modules achter een
             // gateway (o.a. BMW K-CAN) zijn trager dan de motor, en sommige sturen eerst 'even geduld' (7F xx 78).
             // Met adaptieve timing (ingesteld op de snelle motorcomputer) kwam het antwoord dan net te laat.

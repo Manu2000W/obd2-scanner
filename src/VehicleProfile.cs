@@ -45,6 +45,10 @@ namespace OBD2Scanner
         public bool IsTp20 => Addressing.Equals("vwtp20", StringComparison.OrdinalIgnoreCase);
         /// <summary>Ook de Ford MS-CAN doorzoeken (pinnen 3/11, 125 kbit/s; alleen met een STN-adapter zoals de OBDLink EX/MX+).</summary>
         public bool MsCan { get; set; }
+        /// <summary>Ook 29-bit diagnoseadressen doorzoeken (18 DA xx F1), o.a. Fiat/Alfa/Jeep.</summary>
+        public bool Can29 { get; set; }
+        /// <summary>Namen voor 29-bit adressen (xx in 18 DA xx F1).</summary>
+        public Dictionary<int, string> Modules29 { get; set; } = new Dictionary<int, string>();
         public bool HexCodes => CodeFormat.Equals("hex", StringComparison.OrdinalIgnoreCase);
         public override string ToString() => Lang.T(Name);
 
@@ -127,6 +131,20 @@ namespace OBD2Scanner
                 CodeFormat = "hex",
                 KwpRead = "1802FFFF",
                 KwpClear = "14FFFF",
+                Dids = StandardDids(),
+            },
+            new VehicleProfile
+            {
+                Name = "Fiat / Alfa Romeo / Jeep (11- en 29-bit CAN)",
+                Description = "Fiat, Alfa Romeo, Lancia, Jeep en Chrysler (FCA). Eerst de gewone 11-bit adressen, daarna de 29-bit diagnoseadressen " +
+                              "(18 DA xx F1, ±40 s extra). Modulenamen zijn een indicatie; modules die hun eigen naam doorgeven tonen die erbij.",
+                Can29 = true,
+                VinPrefixes = new List<string> { "ZFA", "ZFB", "ZAR", "ZLA", "ZAC", "1C4", "1C6", "1J4", "1J8", "2C3", "3C4", "3C6" },
+                Modules29 = new Dictionary<int, string>
+                {
+                    [0x10] = "Motor (ECM)", [0x18] = "Automaat (TCM)", [0x28] = "Remmen / stabiliteit (ABS/ESC)", [0x40] = "Carrosseriemodule (BCM/BSI)",
+                    [0x58] = "Airbag (ORC)", [0x60] = "Instrumentenpaneel (IPC)",
+                },
                 Dids = StandardDids(),
             },
             new VehicleProfile
@@ -342,6 +360,9 @@ namespace OBD2Scanner
             };
             p.ScanFrom = Hex(S("scanVan", p.IsBmw ? "00" : "700"));
             p.ScanTo = Hex(S("scanTot", p.IsBmw ? "EF" : "7F7"));
+            p.Can29 = d.TryGetValue("can29", out var c29) && (c29 is bool cb ? cb : string.Equals(Convert.ToString(c29), "true", StringComparison.OrdinalIgnoreCase));
+            if (d.TryGetValue("modules29", out var m29) && m29 is Dictionary<string, object> m29d)
+                foreach (var kv in m29d) p.Modules29[Hex(kv.Key)] = Convert.ToString(kv.Value);
             p.MsCan = d.TryGetValue("msCan", out var msv) && (msv is bool mb ? mb : string.Equals(Convert.ToString(msv), "true", StringComparison.OrdinalIgnoreCase));
             if (d.TryGetValue("vinBegin", out var vins) && vins is object[] va)
                 p.VinPrefixes = va.Select(x => Convert.ToString(x)).ToList();
@@ -372,6 +393,8 @@ namespace OBD2Scanner
             sb.AppendLine($"  \"scanVan\": {Q(ScanFrom.ToString(hexFmt))},");
             sb.AppendLine($"  \"scanTot\": {Q(ScanTo.ToString(hexFmt))},");
             sb.AppendLine($"  \"msCan\": {(MsCan ? "true" : "false")},");
+            sb.AppendLine($"  \"can29\": {(Can29 ? "true" : "false")},");
+            sb.AppendLine("  \"modules29\": {" + string.Join(", ", Modules29.OrderBy(m => m.Key).Select(m => $"{Q(m.Key.ToString("X2"))}: {Q(m.Value)}")) + "},");
             sb.AppendLine($"  \"vinBegin\": [{string.Join(", ", VinPrefixes.Select(Q))}],");
             sb.AppendLine($"  \"codeWeergave\": {Q(CodeFormat)},");
             sb.AppendLine($"  \"kwpLezen\": {Q(KwpRead)},");

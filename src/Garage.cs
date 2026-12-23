@@ -20,17 +20,18 @@ namespace OBD2Scanner
         /// <summary>"MS" = Ford MS-CAN (pinnen 3/11); leeg = gewone diagnose-CAN.</summary>
         public string Bus { get; set; }
         public string SystemName { get; set; }
+        public bool Can29 { get; set; }
 
         public static GarageModule From(EcuModule m) => new GarageModule
         {
             Address = m.Address, Extended = m.Extended, RequestId = m.RequestId, ResponseId = m.ResponseId, Name = m.Name, Method = m.Method,
-            Tp20 = m.Tp20, Bus = m.Bus, SystemName = m.SystemName
+            Tp20 = m.Tp20, Bus = m.Bus, SystemName = m.SystemName, Can29 = m.Can29
         };
 
         public EcuModule ToModule() => new EcuModule
         {
             Address = Address, Extended = Extended, RequestId = RequestId, ResponseId = ResponseId, Name = Name, Method = Method,
-            Tp20 = Tp20 || Method == "TP2.0", Bus = Bus, SystemName = SystemName
+            Tp20 = Tp20 || Method == "TP2.0", Bus = Bus, SystemName = SystemName, Can29 = Can29
         };
     }
 
