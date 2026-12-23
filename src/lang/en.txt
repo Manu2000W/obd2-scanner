@@ -1395,3 +1395,30 @@ Stuurbekrachtiging (EPS)	Power steering (EPS)
 Carrosseriemodule (UCH/BCM)	Body control module (UCH/BCM)
 Airbag (SRS)	Airbag (SRS)
 Motor (ECM)	Engine (ECM)
+# ---------- VW/Audi KKL (KWP1281) ----------
+VW / Audi (KKL, ±1995–2004)	VW / Audi (KKL, ±1995–2004)
+Voor VW, Audi, Seat en Skoda van ±1995–2004 (bijv. Golf 4, A3 8L, Passat B5) die alle modules via de K-line uitlezen (KWP1281). Nodig: een KKL-kabel (USB, FTDI) of een K+DCAN-kabel met de schakelaar op K-line. Kies de COM-poort bovenaan (niet verbinden), zet het contact aan en klik op 'Modules zoeken + lezen'. Een ELM327 of OBDLink werkt hiervoor niet.	For VW, Audi, Seat and Skoda from ±1995–2004 (e.g. Golf 4, A3 8L, Passat B5) that read all modules via the K-line (KWP1281). Needed: a KKL cable (USB, FTDI) or a K+DCAN cable with the switch on K-line. Choose the COM port at the top (do not connect), switch the ignition on and click 'Find + read modules'. An ELM327 or OBDLink does not work for this.
+Alle adressen (01–7F, ±6 min)	All addresses (01–7F, ±6 min)
+KWP1281 – adres {0} ({1}) – {2} gevonden	KWP1281 – address {0} ({1}) – {2} found
+Verbreek eerst de verbinding bovenaan: de KKL-kabel wordt hier rechtstreeks gebruikt.	Disconnect at the top first: the KKL cable is used directly here.
+Kies bovenaan bij 'Poort' de COM-poort van de KKL-kabel (USB).	Choose the COM port of the KKL cable (USB) at 'Port' at the top.
+Nog geen modules gevonden.	No modules found yet.
+Foutcodes van {0} ({1}) wissen?	Clear the fault codes of {0} ({1})?
+Zet het contact AAN en laat de motor UIT. Is de oorzaak niet opgelost, dan komt de storing terug.	Switch the ignition ON and leave the engine OFF. If the cause is not fixed, the fault will come back.
+de foutcodes van	the fault codes of
+Wissen: 	Clearing: 
+Wissen mislukt: 	Clearing failed: 
+Fout: 	Error: 
+Startonderbreking (immobilizer)	Immobilizer
+Stuurwielelektronica	Steering wheel electronics
+Centrale vergrendeling	Central locking
+Stoelverstelling bestuurder	Driver seat adjustment
+Interieurbewaking	Interior monitoring
+Centrale comfortmodule	Central convenience module
+Koplampverstelling	Headlight range control
+TV-tuner	TV tuner
+Telematica	Telematics
+Parkeerhulp	Parking aid
+Telefoon	Telephone
+CAN-gateway	CAN gateway
+Stoelverwarming	Seat heating

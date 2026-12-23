@@ -788,6 +788,7 @@ namespace OBD2Scanner
             var inner = new TabControl { Dock = DockStyle.Fill, Padding = new Point(S(12), S(4)) };
             inner.TabPages.Add(pageToyota = BuildToyotaPage());
             inner.TabPages.Add(pageBmw = BuildBmwPage());
+            inner.TabPages.Add(pageKkl = BuildKklPage());
             page.Controls.Add(inner);
             return page;
         }
